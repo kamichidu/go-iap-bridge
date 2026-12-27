@@ -1,0 +1,762 @@
+{
+  "contract_version": "1alpha1",
+  "schema_ref": {
+    "revision": "c351c751475386621229717bceb4638828e4259a"
+  },
+  "model": {
+    "id": "go-iap-bridge-skeleton",
+    "title": "go-iap-bridge 最小骨格",
+    "domain": "iap-principal-establishment",
+    "profile": "skeleton",
+    "description": "IAP の背後に直接配置されない Application が、IAP の認証認可結果を用いて Principal を確立するための最小骨格の設計正本。実装済みの範囲と未立証の性質を区別し、未立証の性質を要求として扱わない。"
+  },
+  "nodes": [
+    {
+      "id": "input.purpose",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "IAP の背後に直接配置されない Application が、IAP の認証認可結果を利用して Principal を確立できること。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.principal-establishment",
+          "req.assertion-verification"
+        ]
+      }
+    },
+    {
+      "id": "input.api",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "公開 API の初期案は root package iapbridge の Principal{Subject,Email}、Config{Endpoint,Audience}、New(ctx,config)、Bridge.Authenticate(ctx,bearer)。加えて assertion HTTP handler、oauthresource（RFC 9728 metadata と認証 challenge）、cmd/iap-assertion（Dockerfile 含む）、examples/mcp（最小利用例）を骨格に含める。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.assertion-endpoint",
+          "req.resource-metadata",
+          "req.minimal-surface"
+        ]
+      }
+    },
+    {
+      "id": "input.authentication-flow",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "固定の HTTPS endpoint に bearer を提示し、IAP 署名付き assertion を受け、署名・issuer・audience・期限等を検証して principal を返す。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.bearer-destination",
+          "req.assertion-verification"
+        ]
+      }
+    },
+    {
+      "id": "input.failure-semantics",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "失敗時は principal を確立しない。認証拒否と外部障害を区別する。HTTP status への写像と logging は利用側が行う。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.principal-establishment",
+          "req.failure-classification",
+          "req.http-independence"
+        ]
+      }
+    },
+    {
+      "id": "input.credential-handling",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "資格情報（bearer と assertion）を永続化・キャッシュ・ログ出力しない。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.credential-non-retention"
+        ]
+      }
+    },
+    {
+      "id": "input.non-goals",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "転送先の要求単位変更、redirect による資格情報転送、独自 Authorization Server、token 発行・更新・credential 管理、認可 policy、session、通信中継、deploy、logging 基盤を導入しない。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.bearer-destination",
+          "req.non-goals",
+          "req.credential-non-retention"
+        ]
+      }
+    },
+    {
+      "id": "input.placement",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "IAP endpoint の配置前提を明示する。MCP client、Tunnel、MCP、配置環境、Cloud Run は中核設計の前提にしない。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.placement-precondition",
+          "req.http-independence"
+        ]
+      }
+    },
+    {
+      "id": "input.evidence-boundary",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "PoC の実証と未立証（resource binding、cross-client isolation、MCP full compliance）を区別し、未確認の仮説を要求に昇格させない。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.evidence-boundary"
+        ]
+      }
+    },
+    {
+      "id": "input.delivery",
+      "level": "stakeholder_input",
+      "kind": "intent",
+      "statement": "必要最小限の動作実装と、意味論を検証するテストを作る。過剰な抽象化や将来用機能を追加しない。PoC の構造を正本とせず実証された原理と根拠から導出する。LICENSE の種類はユーザーが未指定のため選ばず報告する。",
+      "provenance": {
+        "origin": "explicit"
+      },
+      "disposition": {
+        "status": "transformed",
+        "requirement_refs": [
+          "req.minimal-surface",
+          "req.evidence-boundary"
+        ]
+      }
+    },
+    {
+      "id": "req.principal-establishment",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "Authenticate は、bearer から IAP assertion の取得と検証のすべてが成功したときに限り Principal を返す。いずれかが失敗したとき Principal は確立されず、零値を返す。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.purpose",
+          "input.failure-semantics"
+        ]
+      }
+    },
+    {
+      "id": "req.bearer-destination",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "bearer は構成時に固定された https endpoint にのみ提示する。redirect を追従せず、環境変数の proxy を使わず、要求ごとに宛先を変えない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.authentication-flow",
+          "input.non-goals"
+        ]
+      }
+    },
+    {
+      "id": "req.assertion-verification",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "IAP assertion は、alg が ES256、署名が IAP 公開鍵で検証でき、aud が Audience と完全一致し、exp が過ぎていないこと、iss が https://cloud.google.com/iap であること、iat が未来でないこと（skew 30 秒）、exp - iat が 10 分 + 2×skew 以下であること、sub と email が存在することを満たすときに限り受理する。",
+      "provenance": {
+        "origin": "imported",
+        "source": "prior prototype@prior source snapshot README「署名済み Assertion の扱い」「設計判断」。IAP 公式文書は PoC 記載に依り本作業では再確認していない",
+        "source_refs": [
+          "input.evidence-boundary"
+        ]
+      }
+    },
+    {
+      "id": "req.failure-classification",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "失敗は、認証拒否（ErrRejected）と外部障害・応答不能（ErrUnavailable）に区別して報告する。理由は固定コードのみとし、外部応答の生の内容を含めない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.failure-semantics"
+        ]
+      }
+    },
+    {
+      "id": "req.credential-non-retention",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "bearer と assertion を永続化、キャッシュ、ログ出力、エラー文字列への埋め込みをしない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.credential-handling"
+        ]
+      }
+    },
+    {
+      "id": "req.http-independence",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "中核は MCP SDK と HTTP router に依存しない。HTTP status への写像と logging は利用側が行う。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.failure-semantics",
+          "input.placement"
+        ]
+      }
+    },
+    {
+      "id": "req.placement-precondition",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "検証 endpoint は IAP の背後に置かれ、ingress が IAP 経由に限定されていること、Audience がその endpoint の IAP resource と一致することを、利用側の配置前提として文書化する。ライブラリは配置を検証しない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.placement"
+        ]
+      }
+    },
+    {
+      "id": "req.assertion-endpoint",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "assertion endpoint は GET にのみ応答し、IAP が付与した x-goog-iap-jwt-assertion の値をそのまま本文として返す。ヘッダが無い要求は 401 とし、応答は Cache-Control: no-store とする。値の検証は行わない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.api"
+        ]
+      }
+    },
+    {
+      "id": "req.resource-metadata",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "RFC 9728 の Protected Resource Metadata 文書と RFC 6750 の WWW-Authenticate challenge（resource_metadata の URL）を生成する。resource は https、userinfo と fragment を含まない絶対 URI に限る（RFC 8707 §2 に由来）。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.api"
+        ]
+      }
+    },
+    {
+      "id": "req.non-goals",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "独自の Authorization Server、token 発行・更新、credential 管理、認可 policy、session、通信中継、deploy、logging 基盤を含まない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.non-goals"
+        ]
+      }
+    },
+    {
+      "id": "req.evidence-boundary",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "文書と設計は、未立証の性質（RFC 9728 §3.3 の resource identifier と Tunnel の対応、Access Token の対象束縛、別 client の拒否、MCP 仕様の full compliance）を成立済みとして記述しない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.evidence-boundary"
+        ]
+      }
+    },
+    {
+      "id": "req.minimal-surface",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "公開 API と責務は、上記の要求を満たす最小限に限る。要求に無い抽象化、設定項目、将来用機能を含まない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.delivery",
+          "input.api"
+        ]
+      }
+    },
+    {
+      "id": "design.bridge",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "認証結果の意味論を所有する。Config の検証、bearer 形式の検証、endpoint 提示と assertion 検証の順序制御、Principal の確立（成功時のみ）、失敗の ErrRejected / ErrUnavailable への分類と固定理由コードの付与を担う。root package iapbridge（bridge.go）。MCP SDK と HTTP router を import しない（HTTP client としての net/http のみ使う）。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment",
+          "req.failure-classification",
+          "req.http-independence"
+        ]
+      }
+    },
+    {
+      "id": "design.endpoint-presentation",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "bearer を固定 endpoint へ提示し、assertion 本文を受け取る。redirect を追従せず（3xx は状態として返す）、proxy を使わず、Transport の TLS 設定以外に固定タイムアウトを設けず呼び出し元の ctx に期限を委ねる、応答本文を 16 KiB までに制限する、応答を保存しない。root package iapbridge（endpoint.go）。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.bearer-destination",
+          "req.credential-non-retention"
+        ]
+      }
+    },
+    {
+      "id": "design.assertion-verification",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "assertion の意味論（alg 事前検査、iss、iat、寿命、sub、email）を所有する。署名・kid・aud 完全一致・exp は google.golang.org/api/idtoken に委譲する。idtoken が返す型のないエラーのうち、IAP 公開鍵の取得失敗だけを、呼び出し単位で観測した HTTP transport の失敗から ErrUnavailable に分離する。root package iapbridge（verify.go）。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.assertion-verification",
+          "req.failure-classification"
+        ]
+      }
+    },
+    {
+      "id": "design.assertion-endpoint",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "IAP が付与した assertion ヘッダを返す fixed endpoint の handler を所有する。署名検証は行わない（利用側の Bridge が行う）。package assertion。cmd/iap-assertion が composition する。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.assertion-endpoint"
+        ]
+      }
+    },
+    {
+      "id": "design.resource-metadata",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "RFC 9728 metadata 文書の内容、metadata の well-known path（RFC 9728 §3.1）、WWW-Authenticate challenge の生成を所有する。scopes_supported は利用側が指定し、ライブラリは既定値を持たない。package oauthresource。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.resource-metadata"
+        ]
+      }
+    },
+    {
+      "id": "design.placement-precondition",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "検証 endpoint の IAP 配置、ingress 制限、Audience との対応を運用者が保証する前提契約。コードでは実装せず文書化する。assertion は要求に束縛されず寿命内で再利用可能なため、取得可能な principal を IAM で制限し、backend を IAP 経由に限定する前提を明示する。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.placement-precondition",
+          "req.assertion-endpoint"
+        ]
+      }
+    },
+    {
+      "id": "design.application-mapping",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "ErrRejected と ErrUnavailable の HTTP status への写像、challenge の付与、logging を所有する。利用側の責務。examples/mcp がその例を示す。ライブラリは写像を決めない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.http-independence",
+          "req.failure-classification"
+        ]
+      }
+    },
+    {
+      "id": "design.scope-boundary",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "非目標（req.non-goals）と最小公開 API（req.minimal-surface）の境界を所有する。OAuth flow、token 更新、session、policy、logging 基盤、deploy 手順はこの骨格に含めない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.non-goals",
+          "req.minimal-surface"
+        ]
+      }
+    },
+    {
+      "id": "design.evidence-record",
+      "level": "system_design",
+      "kind": "boundary",
+      "statement": "PoC（prior prototype）から導出した原理と、実環境で未立証の性質の区別を所有する。README の「検証状況」節と design-ir の open_items が正本。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.evidence-boundary"
+        ]
+      }
+    },
+    {
+      "id": "design.pkg.iapbridge",
+      "level": "package",
+      "kind": "boundary",
+      "statement": "import_path: github.com/kamichidu/go-iap-bridge; owner/provided contract: Config, Principal, Bridge, New, Bridge.Authenticate, ErrRejected, ErrUnavailable, Error と理由コード。依存は google.golang.org/api（idtoken と option）と標準ライブラリのみ。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "design.bridge"
+        ]
+      }
+    },
+    {
+      "id": "design.pkg.assertion",
+      "level": "package",
+      "kind": "boundary",
+      "statement": "import_path: github.com/kamichidu/go-iap-bridge/assertion; owner/provided contract: Handler() http.Handler と HeaderName。標準ライブラリのみ。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "design.assertion-endpoint"
+        ]
+      }
+    },
+    {
+      "id": "design.pkg.oauthresource",
+      "level": "package",
+      "kind": "boundary",
+      "statement": "import_path: github.com/kamichidu/go-iap-bridge/oauthresource; owner/provided contract: Config、New、Resource（Path、Handler、Challenge）。標準ライブラリのみ。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "design.resource-metadata"
+        ]
+      }
+    },
+    {
+      "id": "design.pkg.cmd-iap-assertion",
+      "level": "package",
+      "kind": "boundary",
+      "statement": "import_path: github.com/kamichidu/go-iap-bridge/cmd/iap-assertion; composition: assertion.Handler を PORT で待ち受ける。Dockerfile は同 binary のみを含む。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "design.assertion-endpoint",
+          "design.placement-precondition"
+        ]
+      }
+    },
+    {
+      "id": "design.pkg.examples-mcp",
+      "level": "package",
+      "kind": "boundary",
+      "statement": "import_path: github.com/kamichidu/go-iap-bridge/examples/mcp; 利用例。iapbridge、oauthresource、MCP SDK（github.com/modelcontextprotocol/go-sdk）を組み合わせ、design.application-mapping の写像を示す。中核 package は MCP SDK を import しない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "design.application-mapping",
+          "design.bridge"
+        ]
+      }
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel.req.principal-establishment.input.purpose",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "input.purpose"
+    },
+    {
+      "id": "rel.req.principal-establishment.input.failure-semantics",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "input.failure-semantics"
+    },
+    {
+      "id": "rel.req.bearer-destination.input.authentication-flow",
+      "from": "req.bearer-destination",
+      "type": "depends_on",
+      "to": "input.authentication-flow"
+    },
+    {
+      "id": "rel.req.bearer-destination.input.non-goals",
+      "from": "req.bearer-destination",
+      "type": "depends_on",
+      "to": "input.non-goals"
+    },
+    {
+      "id": "rel.req.assertion-verification.input.evidence-boundary",
+      "from": "req.assertion-verification",
+      "type": "depends_on",
+      "to": "input.evidence-boundary"
+    },
+    {
+      "id": "rel.req.failure-classification.input.failure-semantics",
+      "from": "req.failure-classification",
+      "type": "depends_on",
+      "to": "input.failure-semantics"
+    },
+    {
+      "id": "rel.req.credential-non-retention.input.credential-handling",
+      "from": "req.credential-non-retention",
+      "type": "depends_on",
+      "to": "input.credential-handling"
+    },
+    {
+      "id": "rel.req.http-independence.input.placement",
+      "from": "req.http-independence",
+      "type": "depends_on",
+      "to": "input.placement"
+    },
+    {
+      "id": "rel.req.placement-precondition.input.placement",
+      "from": "req.placement-precondition",
+      "type": "depends_on",
+      "to": "input.placement"
+    },
+    {
+      "id": "rel.req.assertion-endpoint.input.api",
+      "from": "req.assertion-endpoint",
+      "type": "depends_on",
+      "to": "input.api"
+    },
+    {
+      "id": "rel.req.resource-metadata.input.api",
+      "from": "req.resource-metadata",
+      "type": "depends_on",
+      "to": "input.api"
+    },
+    {
+      "id": "rel.req.non-goals.input.non-goals",
+      "from": "req.non-goals",
+      "type": "depends_on",
+      "to": "input.non-goals"
+    },
+    {
+      "id": "rel.req.evidence-boundary.input.evidence-boundary",
+      "from": "req.evidence-boundary",
+      "type": "depends_on",
+      "to": "input.evidence-boundary"
+    },
+    {
+      "id": "rel.req.minimal-surface.input.delivery",
+      "from": "req.minimal-surface",
+      "type": "depends_on",
+      "to": "input.delivery"
+    },
+    {
+      "id": "rel.design.bridge.design.endpoint-presentation",
+      "from": "design.bridge",
+      "type": "depends_on",
+      "to": "design.endpoint-presentation"
+    },
+    {
+      "id": "rel.design.bridge.design.assertion-verification",
+      "from": "design.bridge",
+      "type": "depends_on",
+      "to": "design.assertion-verification"
+    },
+    {
+      "id": "rel.design.bridge.design.placement-precondition",
+      "from": "design.bridge",
+      "type": "depends_on",
+      "to": "design.placement-precondition"
+    },
+    {
+      "id": "rel.design.assertion-endpoint.design.placement-precondition",
+      "from": "design.assertion-endpoint",
+      "type": "depends_on",
+      "to": "design.placement-precondition"
+    },
+    {
+      "id": "rel.design.application-mapping.design.bridge",
+      "from": "design.application-mapping",
+      "type": "depends_on",
+      "to": "design.bridge"
+    },
+    {
+      "id": "rel.design.application-mapping.design.resource-metadata",
+      "from": "design.application-mapping",
+      "type": "depends_on",
+      "to": "design.resource-metadata"
+    },
+    {
+      "id": "rel.design.pkg.examples-mcp.design.application-mapping",
+      "from": "design.pkg.examples-mcp",
+      "type": "depends_on",
+      "to": "design.application-mapping"
+    },
+    {
+      "id": "rel.design.pkg.cmd-iap-assertion.design.assertion-endpoint",
+      "from": "design.pkg.cmd-iap-assertion",
+      "type": "depends_on",
+      "to": "design.assertion-endpoint"
+    },
+    {
+      "id": "rel.design.bridge.req.principal-establishment",
+      "from": "design.bridge",
+      "type": "implements",
+      "to": "req.principal-establishment"
+    },
+    {
+      "id": "rel.design.bridge.req.failure-classification",
+      "from": "design.bridge",
+      "type": "implements",
+      "to": "req.failure-classification"
+    },
+    {
+      "id": "rel.design.bridge.req.http-independence",
+      "from": "design.bridge",
+      "type": "implements",
+      "to": "req.http-independence"
+    },
+    {
+      "id": "rel.design.endpoint-presentation.req.bearer-destination",
+      "from": "design.endpoint-presentation",
+      "type": "implements",
+      "to": "req.bearer-destination"
+    },
+    {
+      "id": "rel.design.endpoint-presentation.req.credential-non-retention",
+      "from": "design.endpoint-presentation",
+      "type": "implements",
+      "to": "req.credential-non-retention"
+    },
+    {
+      "id": "rel.design.assertion-verification.req.assertion-verification",
+      "from": "design.assertion-verification",
+      "type": "implements",
+      "to": "req.assertion-verification"
+    },
+    {
+      "id": "rel.design.assertion-endpoint.req.assertion-endpoint",
+      "from": "design.assertion-endpoint",
+      "type": "implements",
+      "to": "req.assertion-endpoint"
+    },
+    {
+      "id": "rel.design.resource-metadata.req.resource-metadata",
+      "from": "design.resource-metadata",
+      "type": "implements",
+      "to": "req.resource-metadata"
+    },
+    {
+      "id": "rel.design.placement-precondition.req.placement-precondition",
+      "from": "design.placement-precondition",
+      "type": "implements",
+      "to": "req.placement-precondition"
+    },
+    {
+      "id": "rel.design.scope-boundary.req.non-goals",
+      "from": "design.scope-boundary",
+      "type": "implements",
+      "to": "req.non-goals"
+    },
+    {
+      "id": "rel.design.scope-boundary.req.minimal-surface",
+      "from": "design.scope-boundary",
+      "type": "implements",
+      "to": "req.minimal-surface"
+    },
+    {
+      "id": "rel.design.evidence-record.req.evidence-boundary",
+      "from": "design.evidence-record",
+      "type": "implements",
+      "to": "req.evidence-boundary"
+    }
+  ],
+  "open_items": [
+    {
+      "id": "open.resource-binding",
+      "statement": "PRM の resource identifier と Tunnel 経由の正規 Resource URI の対応（RFC 9728 §3.3）、および元の Access Token が当該 resource 向けに発行されたこと（RFC 8707）は PoC で未立証。本骨格は resource を構造検査するのみで、Token の対象束縛は検証しない。",
+      "status": "open",
+      "related_refs": [
+        "design.resource-metadata",
+        "design.bridge"
+      ]
+    },
+    {
+      "id": "open.cross-client-isolation",
+      "statement": "専用 OAuth client 以外の Bearer が IAP で拒否されること（PoC の専用 OAuth client 拒否実験）は未完了。本骨格はこの性質を主張しない。",
+      "status": "open",
+      "related_refs": [
+        "design.placement-precondition"
+      ]
+    },
+    {
+      "id": "open.mcp-compliance",
+      "statement": "MCP 仕様の Token Passthrough 禁止への適合性は未確定。検証 endpoint は業務 API ではないが、仕様上の例外が明示されているかは未確認。MCP の full compliance は本骨格の要求ではない。",
+      "status": "open",
+      "related_refs": [
+        "design.endpoint-presentation"
+      ]
+    },
+    {
+      "id": "open.iap-document-recheck",
+      "statement": "assertion の claim・寿命・skew の根拠は PoC README の記載に依る。本作業では IAP 公式文書を再確認していない。",
+      "status": "open",
+      "related_refs": [
+        "design.assertion-verification"
+      ]
+    },
+    {
+      "id": "open.key-decode-classification",
+      "statement": "idtoken の型のないエラーのうち、IAP 鍵の取得の transport 失敗と HTTP ステータスの失敗だけを ErrUnavailable（key_set_unavailable）に分類する。鍵 JSON の解析失敗、JWS 本体の不正、署名・kid・aud・exp の不一致は、idtoken が区別できないため assertion_invalid（ErrRejected）に分類される。ヘッダ自体が解析できない場合のみ endpoint_response_invalid（ErrUnavailable）。",
+      "status": "open",
+      "related_refs": [
+        "design.assertion-verification"
+      ]
+    },
+    {
+      "id": "open.assertion-replay",
+      "statement": "assertion は要求に束縛されず、寿命（最大 11 分）内に再利用されうる。ライブラリは nonce や replay 検査を持たない。IAP 限定 ingress と IAM の制限を配置前提とすることの受容は利用側の判断事項。",
+      "status": "open",
+      "related_refs": [
+        "design.placement-precondition"
+      ]
+    },
+    {
+      "id": "open.placement-verification",
+      "statement": "IAP の実配置、ingress 制限、IAM、OAuth client の allowlist の実環境検証は本作業の対象外。",
+      "status": "open",
+      "related_refs": [
+        "design.placement-precondition"
+      ]
+    },
+    {
+      "id": "open.license",
+      "statement": "LICENSE の種類はユーザーが未指定のため、骨格に含めていない。種類の決定はユーザーの判断事項。",
+      "status": "open",
+      "related_refs": []
+    }
+  ],
+  "representation_gaps": [
+    "design-ir の policy 本文（schema_ref.revision）は取得して参照していない。表現は void-coder の docs/agent-harness/design-ir.yaml（contract_version 1alpha1）の形に従った。",
+    "IAP 公式文書（signed headers、programmatic authentication、OAuth client sharing）は PoC README の引用による。本作業では一次資料を再確認していない。",
+    "examples/mcp の MCP SDK 利用は SDK v1.9.1 の API を前提とする。MCP client 等の実クライアントでの動作は未検証。"
+  ]
+}
