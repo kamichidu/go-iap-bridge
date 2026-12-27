@@ -5,6 +5,8 @@ IAP（Identity-Aware Proxy）の背後に直接配置されていない Applicat
 中核は MCP SDK と HTTP router に依存しない。bearer token を固定の HTTPS endpoint に提示し、その endpoint が返す IAP 署名付き assertion を検証して Principal を返す。
 
 > 状態: 骨格。公開 API は初期案であり、変更されうる。設計正本は [design-ir.yaml](design-ir.yaml)。
+>
+> この文書は、**目標設計**と**現実装**を区別して記述する。現実装との差は「[現実装との差](#現実装との差)」節と design-ir の `implementation_differences` に列挙する。
 
 ## 公開 API
 
@@ -15,17 +17,17 @@ import (
 
 bridge, err := iapbridge.New(ctx, iapbridge.Config{
     Endpoint: "https://verify.example.com/",                                 // IAP 保護の検証 endpoint（固定、https）
-    Audience: "/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE",  // その endpoint の IAP resource
+    Audience: "/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE",  // その endpoint の IAP resource に対する assertion の aud
 })
 
 p, err := bridge.Authenticate(ctx, bearer)
-// 成功: p.Subject, p.Email が検証済みの主体。
+// 成功: p.Subject, p.Email が検証済み assertion の sub と email。
 // 失敗: p は零値。err は errors.Is(err, iapbridge.ErrRejected) または errors.Is(err, iapbridge.ErrUnavailable)。
 ```
 
 | 名前 | 内容 |
 |---|---|
-| `Config{Endpoint, Audience}` | 検証 endpoint の URL と、その IAP resource。 |
+| `Config{Endpoint, Audience}` | 検証 endpoint の URL と、assertion の aud として期待する値。 |
 | `New(ctx, config)` | config を検証する。endpoint には接続しない。 |
 | `Bridge.Authenticate(ctx, bearer)` | bearer を提示し、assertion を検証して `Principal` を返す。 |
 | `Principal{Subject, Email}` | 検証済み assertion の `sub` と `email`。 |
@@ -33,69 +35,172 @@ p, err := bridge.Authenticate(ctx, bearer)
 
 呼び出し元は `ctx` に期限を設定する。`Authenticate` に固定のタイムアウトはない。
 
-### 失敗の意味論
+## システムの責務と関係
 
-失敗は必ず次のどちらかに分類され、いずれの場合も Principal は確立されない。
+このシステムには、ライブラリの外側にある主体が複数ある。各責務は一つの主体が帰属先となり、ライブラリが所有するのは Bridge と Assertion Endpoint の責務だけである。
 
-| 分類 | 意味 | 理由コード |
-|---|---|---|
-| `ErrRejected` | 資格情報または assertion が拒否された | `bearer_malformed`、`endpoint_unauthorized`（endpoint が 401/403）、`assertion_algorithm_unsupported`、`assertion_invalid`、`issuer_mismatch`、`issued_at_invalid`、`lifetime_exceeded`、`subject_missing`、`email_missing` |
-| `ErrUnavailable` | 検証結果を得られなかった（拒否かどうかは不明） | `endpoint_request_failed`（応答なし。ctx のキャンセルを含む）、`endpoint_status_unexpected`（401/403 以外の非 200、3xx を含む）、`endpoint_response_invalid`（200 だが本文が空・過大・JWS でない）、`key_set_unavailable`（IAP 公開鍵の取得失敗） |
+| 責務 | 帰属先 |
+|---|---|
+| 利用者の本人認証 | Google OAuth（利用者は actor.user） |
+| アクセストークンの発行 | Google OAuth |
+| アクセストークンの取得と更新 | OAuth Client（Bridge は関与しない） |
+| 提示された bearer の有効性の評価 | IAP |
+| 保護リソースへのアクセス認可（IAM） | IAP / IAM。OAuth は本人確認のみ |
+| IAP 署名 assertion の発行とヘッダ付与 | IAP |
+| assertion ヘッダ値の本文としての返却 | Assertion Endpoint（本骨格の `assertion` package。値は検証しない） |
+| assertion の検証（署名、aud、iss、iat、寿命、sub、email） | Bridge（`assertion` の検証は Bridge） |
+| Principal の確立と失敗の分類 | Bridge |
+| 配置前提（P1–P7）の成立 | 運用者（配置者）。ライブラリは検証しない |
+| PRM の広告と resource 値の一致 | Application |
+| HTTP status への写像、logging | Application |
+| 業務権限の判定と業務処理 | Application |
 
-- HTTP status への写像（例: `ErrRejected` → 401 と challenge、`ErrUnavailable` → 503）と logging は利用側の責務。[examples/mcp](examples/mcp/main.go) に一例がある。
-- 理由コードは固定文字列で、bearer・assertion・応答本文・外部エラーの生の文字列を含まない。
+実行時の流れ（design-ir の `flow`）:
 
-### 検証の内容
+1. 利用者が Google で本人認証を受ける（本骨格の対象外）。
+2. Google がアクセストークンを発行し、OAuth Client が受け取る。
+3. OAuth Client が `Authorization: Bearer` を付けて Application へ要求を送る。
+4. Application が `Authenticate(ctx, bearer)` を呼ぶ。
+5. Bridge が固定 https endpoint へ GET を送り、bearer を提示する（redirect を追従しない）。
+6. IAP が bearer を評価し、IAM でアクセスを判定する。
+7. IAP が許可した要求だけが backend へ転送され、`x-goog-iap-jwt-assertion` が付与される。拒否の場合は IAP が 401/403 を返す。
+8. endpoint が assertion を 200 の本文で返す。ヘッダが無い場合は endpoint 自身が 401 を返す。
+9. Bridge は IAP の公開鍵で assertion を検証する。
+10. Bridge は Principal または Error を Application へ返す。
+11. Application が業務権限を判定し、処理する。
 
-endpoint が返した assertion について、次を検証する。
-
-- alg が `ES256`。署名、kid、`aud` の完全一致、`exp` は [google.golang.org/api/idtoken](https://pkg.go.dev/google.golang.org/api/idtoken) に委譲する（IAP 公開鍵で検証）。
-- `iss` が `https://cloud.google.com/iap`。
-- `iat` が存在し、未来でない（skew 30 秒）。
-- `exp - iat` が 10 分 + 2 × skew（11 分）以下。
-- `sub` と `email` が存在する。
+MCP、MCP client、Tunnel、Cloud Run は中核設計の前提ではない。OAuth Client の例として MCP client を挙げるのみである。
 
 ## 配置前提（利用側が保証する）
 
-ライブラリは配置を検証しない。次が成り立たない場合、assertion は信頼できる資格情報ではなく、Principal は確立されない。
+以下は配置者と Application が保証する前提であり、ライブラリは検証しない（P1–P7）。
 
-1. `Endpoint` は IAP の背後に置かれ、ingress が IAP 経由に限定されている。
-2. その endpoint は、IAP が付与した `x-goog-iap-jwt-assertion` の値を返す（[cmd/iap-assertion](cmd/iap-assertion) がこの役割を持つ）。
-3. `Audience` がその endpoint の IAP resource と一致する。
-4. IAM と IAP の programmatic access の設定により、呼び出しを許可する主体を管理している。
+| ID | 前提 | 根拠 |
+|---|---|---|
+| P1 | `Endpoint` は IAP で保護されたリソースを指す。IAP は、要求を backend へ転送する前に提示 bearer を評価し、IAM でアクセスを判定する。 | IAP の一般機能（公式文書で確認） |
+| P2 | endpoint へ到達する経路は IAP 経由のみで、IAP を経ない直接到達の経路がない。 | 推論（未検証）。下記の注を参照 |
+| P3 | `Audience` は、`Endpoint` を保護する IAP リソースに対して IAP が assertion の `aud` に設定する値（product 別の形式）と完全に一致する。 | 公式文書で確認（aud の形式） |
+| P4 | `Endpoint` の URL は、`Audience` の IAP リソースとして保護された endpoint の URL である。両者の対応は配置者が設定する。 | 設定上の対応。自動の導出規則は確認していない |
+| P5 | 提示 access token の取得元の OAuth client は、IAP の programmatic access の設定で許可され、利用者（または service account）は IAM で IAP アクセスを許可されている。 | 公式文書で確認（許可リストと IAM）。カスタム client の運用は PoC の観測 |
+| P6 | 提示 access token は `openid` と `email` の scope を含む。 | 公式文書で確認（sharing-oauth-clients） |
+| P7 | Application が広告する PRM の `resource` 値は、保護リソース識別子と完全に同一である。 | RFC 9728 §3.3（MUST） |
 
-assertion は要求に束縛されず、寿命内（最大 11 分）であれば再利用されうる。この受容は利用側の判断事項（[design-ir.yaml](design-ir.yaml) の `open.assertion-replay`）。
+P2 の注: 公式文書は、LB を迂回した要求が未署名の identity ヘッダを偽造できること、署名ヘッダは二次的な保護であることを述べる。LB を伴わない直接 IAP での挙動は文書に記載がない。したがって P2 は、この推論に基づく配置上の前提である。
 
-## 非目標
+### 識別子の対応（自動束縛しない）
 
-この骨格は次を含まない。
+| 識別子 | 意味 | 設定上の対応 | 検証 |
+|---|---|---|---|
+| OAuth client ID | 提示 access token を取得した client の ID。IAP の許可リストの対象 | P5。Bridge は client ID を読まない | なし（IAP が判定。PoC の専用 OAuth client 拒否実験 は未完了） |
+| IAP resource | endpoint を保護する IAP リソースの識別子 | P1、P4 | なし |
+| Assertion audience（`Config.Audience`） | assertion の `aud` として期待する値 | P3。IAP resource の aud 形式と一致させる | Bridge は受理時に完全一致を検査する |
+| PRM resource | Application が広告する保護リソースの識別子（MCP endpoint の URL） | P7。RFC 9728 §3.3 | なし（Bridge の入力ではない） |
+| Endpoint URL（`Config.Endpoint`） | bearer を提示し assertion を受ける固定 URL | P1、P4 | URL の形式（https、userinfo と fragment を拒否） |
 
-- 独自の Authorization Server、token の発行・更新、OAuth callback、credential 管理、認可 policy、session。
-- 転送先の要求単位の変更、redirect による資格情報の転送、通信の中継。
-- logging 基盤、deploy 手順。
-- MCP client、Tunnel、MCP、Cloud Run を前提とする設計。これらは利用例にのみ現れる。
+これらの間に自動の導出や束縛はない。PRM resource と Assertion audience は別の識別子であり、一致を主張しない。Access Token が特定の resource 向けに発行されたことも、この骨格では検証しない（`open.resource-binding`）。
 
-資格情報（bearer と assertion）は永続化、キャッシュ、ログ出力をしない。endpoint への各呼び出しは新しい外向き要求である。
+## 保証と非保証
 
-## 検証状況
+ライブラリが検証する条件（V1–V11）は次節のとおり。システムの保証は、配置前提（P1–P7）と検証（V1–V11）の両方が成立したときに限る。
 
-根拠は prior prototype report の README（prior source snapshot、評価日 2026-12-24）から導出した。本リポジトリでは実環境の試験を行っていない。
+**保証（G）**: Principal が返された場合、次が成立する。(a) V1–V11 がすべて満たされる。(b) その assertion は、この呼び出しで提示された bearer を `Endpoint` の IAP が評価した結果として返されたものである。(c) 利用者の本人性は Google OAuth の範囲、業務権限は Application の範囲であり、この保証に含まれない。
 
-PoC で観測された事項（本骨格で再観測していない）:
+**(b) は P1 と P2 に依存し、Bridge 単独では保証しない。** P1 または P2 が成立しない場合、V1–V11 が満たされても、Principal が提示 bearer の IAP 評価に由来することは保証されない。assertion は要求に束縛されず、寿命内で再利用されうるため、IAP 以外の経路から得られた有効な assertion が返されうる（推論）。配置前提の違反は「必ず Principal が確立されない」を意味しない。
 
-- Google OAuth の Access Token で IAP を通過し、検証 endpoint が assertion を返し、その署名・iss・aud を検証できた。
-- 検証 endpoint 経由の principal 確立が、MCP client から Tunnel を経由した MCP 呼び出しで成功した。
+配置前提の違反に関する観測上の注意: P1 が成立しない endpoint は、IAP の 401/403 ではなく、自身のヘッダ不在による 401 を返す。Bridge はこれを `endpoint_unauthorized`（Rejected）として分類する。Rejected の意味は P1 の成立に依存する。
 
-未立証（本骨格の要求にしない）:
+**非保証**: 別 client の bearer の拒否（`open.cross-client-isolation`）、PRM resource と token 対象の束縛（`open.resource-binding`）、MCP 仕様の full compliance（`open.mcp-compliance`）、assertion の要求非束縛による再利用の排除（`open.assertion-replay`）、業務権限。
 
-- PRM の resource identifier と Tunnel 経由の Resource URI の対応（RFC 9728 §3.3）、および Access Token が当該 resource 向けに発行されたこと（RFC 8707）。
-- 専用 OAuth client 以外の bearer が拒否されること（PoC の専用 OAuth client 拒否実験 は未完了）。
-- MCP 仕様の full compliance、特に Token Passthrough 禁止への適合。
+## ライブラリが検証する条件（V1–V11）
+
+V の根拠は、その条件の性質によって区別する。公式文書の Must と、本 project の受理条件を混同しない。
+
+| ID | 条件 | 根拠の種類 | 根拠 |
+|---|---|---|---|
+| V1 | bearer が RFC 6750 §2.1 の b64token に一致しない場合、送信せず拒否する。 | 標準 | RFC 6750 §2.1（b64token の ABNF を確認） |
+| V2 | bearer は `Endpoint` の https URL にだけ送る。userinfo と fragment を含む構成を拒否し、redirect を追従せず、環境変数の proxy を用いない。 | project 判断 | bearer の漏えい防止。標準の必須要件ではない |
+| V3 | endpoint の応答が 200 で、本文が空でなく 16 KiB 以下の場合にだけ assertion として扱う。 | project 判断 | IAP assertion の大きさに基づく上限 |
+| V4 | assertion の alg は ES256 である。署名検証の前に拒否する。 | 公式 + project 判断 | header の alg は ES256（公式）。idtoken が RS256 を別の鍵で受理するため、事前に拒否する（idtoken のソース確認） |
+| V5 | 署名は IAP 公開鍵（JWK URL `https://www.gstatic.com/iap/verify/public_key-jwk`、kid 一致）で検証でき、aud は `Audience` と完全一致し、exp は過去でない。 | 公式 | IAP の JWK URL と kid による選択、exp は Must future（公式）。署名と aud の実施は idtoken に委譲（ソース確認） |
+| V6 | iss は `https://cloud.google.com/iap` と一致する。 | 公式（Must） | signed-headers の payload 表 |
+| V7 | iat が存在し、現在時刻 + 30 秒より未来でない。 | 公式（Must past、skew 30 秒の許容） | signed-headers |
+| V8 | exp − iat が 10 分 + 2 × 30 秒以下である。 | 公式の事実記述 + project 判断 | 公式は maximum lifetime を事実として記載。上限としての強制は project 判断 |
+| V9 | sub が空でない。 | project 判断 | 公式は sub を「使用する」値とし、必須とはしない |
+| V10 | email が空でない。 | project 判断 | 公式は email を「使用する」値とし、必須とはしない。旧 PoC 文書の「IAP が email を必須とする」は現行の公式文書では確認できず、誤記として扱う |
+| V11 | idtoken が検証した aud は `Audience` と完全一致する。`Audience` は空ではない。 | project 判断（完全一致は idtoken の挙動） | P3 の値と一致することは配置側の保証 |
+
+## 失敗の意味論
+
+**Rejected**: 提示資格情報が明示的に拒否されたこと。対象は、(a) Bridge が形式不正として送信前に拒否した bearer（V1）、(b) P1 が成立する下で IAP が 401/403 で拒否した bearer。
+
+**Unavailable**: 信頼できる認証認可結果を得られなかったこと。対象は、endpoint に到達できない、200 以外の非拒否応答（3xx を含む）、不正な本文、IAP 鍵の取得失敗、および返却 assertion の検証失敗（alg、署名、aud、iss、iat、寿命、sub、email）。
+
+返却 assertion の破損や検証基盤の異常は、元の資格情報の拒否を意味しない。検証に失敗した assertion は、提示資格情報が拒否されたことの証拠ではない。
+
+| 理由コード | 目標の分類 | 現実装の分類 |
+|---|---|---|
+| `bearer_malformed` | Rejected | Rejected |
+| `endpoint_unauthorized`（endpoint が 401/403） | Rejected | Rejected |
+| `endpoint_request_failed`（ctx のキャンセルを含む） | Unavailable | Unavailable |
+| `endpoint_status_unexpected`（3xx を含む非 200） | Unavailable | Unavailable |
+| `endpoint_response_invalid` | Unavailable | Unavailable |
+| `key_set_unavailable` | Unavailable | Unavailable |
+| `assertion_algorithm_unsupported` | Unavailable | **Rejected** |
+| `assertion_invalid` | Unavailable | **Rejected** |
+| `issuer_mismatch` | Unavailable | **Rejected** |
+| `issued_at_invalid` | Unavailable | **Rejected** |
+| `lifetime_exceeded` | Unavailable | **Rejected** |
+| `subject_missing` | Unavailable | **Rejected** |
+| `email_missing` | Unavailable | **Rejected** |
+
+太字の行が、目標と現実装の差である。この差の変更は、ユーザーの判断を要する（`open.classification-decision`）。
+
+HTTP status への写像（例: Rejected → 401 と challenge、Unavailable → 503）と logging は Application の責務。[examples/mcp](examples/mcp/main.go) に一例がある。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない。
+
+## 根拠
+
+根拠の種類は、標準（RFC）、公式（IAP 文書）、ソース（idtoken）、PoC 記録、project 判断に分ける。確認日は 2026-12-28。
+
+| 根拠 | 確認の状態 | 用いた内容 |
+|---|---|---|
+| [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html) §1.2 | 該当節を確認（要約ツールの引用） | 保護リソース識別子は https で fragment を含まない。query は SHOULD NOT（RFC 8707 を引く） |
+| RFC 9728 §2 | 確認 | `authorization_servers` は OPTIONAL、`scopes_supported` は RECOMMENDED |
+| RFC 9728 §3、§3.1 | 確認 | well-known 接頭辞の連結。host 直後の末尾スラッシュは **MUST** で削除 |
+| RFC 9728 §3.3 | 確認 | 値は保護リソース識別子と **MUST** 同一 |
+| RFC 9728 §5、§5.1 | 確認 | `resource_metadata` パラメータを定義（MAY）。RFC 6750 を拡張するとの明記はない。他の認証方式にも用いてよいとする |
+| [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html) §2.1 | 確認 | b64token の ABNF |
+| RFC 6750 §3、§3.1 | 確認 | 拡張属性は許容。提示 token の失敗時は error を含める（SHOULD）。資格情報が無い場合は含めない（SHOULD NOT）。invalid_token の定義 |
+| [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html) §2 | 確認 | token 要求の resource 値は絶対 URI で fragment を含まない（MUST NOT）。認可サーバは audience へ写像してよい。RFC 9728 の識別子とは別の規定 |
+| [IAP signed headers](https://docs.cloud.google.com/iap/docs/signed-headers-howto) | 確認（2026-12-28） | ヘッダ名、ES256、iss（Must）、product 別 aud（Must）、iat（Must past）、exp（Must future）、skew 30 秒、maximum lifetime、sub と email（Use this value）、JWK URL（`public_key-jwk`）、LB による除去と迂回時の偽造の記述 |
+| [IAP programmatic authentication](https://docs.cloud.google.com/iap/docs/authentication-howto) | 確認（2026-12-28） | access token を `Authorization: Bearer` で用いる。OIDC の aud は IAP の client ID の文脈で記述される。allowlist の記述は主に OIDC の文脈 |
+| [IAP OAuth client sharing](https://docs.cloud.google.com/iap/docs/sharing-oauth-clients) | 確認（2026-12-28） | IAP に必要な scope は openid と email のみ。OAuth は本人確認、資源へのアクセスは IAM |
+| idtoken（google.golang.org/api v0.319.0） | ソース確認（PoC 記録） | aud の完全一致、exp（skew なし）、RS256 の受理、鍵取得の失敗の扱い。エラーは型を持たない |
+| prior prototype README（prior source snapshot、2026-12-24） | PoC 記録 | 実測の観測。未立証事項の一覧 |
+
+確認の限界: RFC と IAP 文書は要約ツールを経由した引用で、原文との逐語照合はしていない。roles/iap.httpsResourceAccessor の role 名は PoC の記載で、公式文書では再確認していない。
+
+## 現実装との差
+
+| 差 | 目標 | 現実装 | 扱い |
+|---|---|---|---|
+| assertion 検証失敗の分類 | Unavailable | Rejected | 本作業では変更しない。判断を要する |
+| metadata 位置の末尾スラッシュ | RFC 9728 §3.1 により削除（MUST） | `https://host/` で残す | 本作業では変更しない |
+| sub と email の根拠 | project の受理条件（公式は必須としない） | 検査する（挙動は同じ） | README の説明を修正済み |
+
+## 未立証事項
+
+- PRM の resource 識別子と Tunnel 経由の Resource URI の対応、および Access Token の対象束縛（RFC 8707 の資源束縛）。`open.resource-binding`。
+- 専用 OAuth client 以外の bearer が IAP で拒否されること（PoC の専用 OAuth client 拒否実験 は未完了）。`open.cross-client-isolation`。
+- MCP 仕様の Token Passthrough 禁止への適合性。`open.mcp-compliance`。
+- P2（IAP 限定 ingress）の実環境での挙動。`open.ingress-iap-only-evidence`。
+- OIDC ID token と access token の経路における aud と OAuth client ID の対応。`open.oidc-vs-access-token`。
+- assertion の要求非束縛による再利用の受容。`open.assertion-replay`。
+- 実環境での P1–P7 の成立。本作業の対象外。`open.placement-verification`。
 
 ## 使い方
 
 - [examples/mcp](examples/mcp/main.go): `oauthresource` の metadata と challenge、`iapbridge` の認証、MCP SDK の streamable HTTP handler を組み合わせた最小例。環境変数は同ファイルの冒頭を参照。
-- [oauthresource](oauthresource/resource.go): RFC 9728 の metadata 文書と RFC 6750 の challenge を生成する。resource は https の絶対 URI で、userinfo と fragment を含まないこと。
+- [oauthresource](oauthresource/resource.go): RFC 9728 の metadata 文書と RFC 6750 の challenge を生成する。resource は https の絶対 URI で、fragment を含まないこと（userinfo の拒否は本 project の判断）。
 
 ## テスト
 
@@ -109,6 +214,8 @@ go test -race ./... -count=1
 - `assertion/handler_test.go`: assertion の返却、no-store、ヘッダ無しの 401、非 GET の 405。
 - `oauthresource/resource_test.go`: metadata の内容、well-known path、challenge の形式。
 - `examples/mcp/main_test.go`: 認証失敗の写像（401 と `error="invalid_token"`、外部障害の 503）。
+
+これらのテストは現実装の挙動を検証する。現実装との差（上表）の箇所では、テストは現実装の分類を示す。
 
 ## コンテナ（cmd/iap-assertion）
 
