@@ -1,0 +1,89 @@
+= Security Model
+:toc:
+
+== Trust boundary
+
+The bridge establishes a principal from an IAP-signed assertion returned in response to the bearer presented in the current call. This is a conditional system guarantee, not a guarantee supplied by signature verification alone.
+
+The operator must ensure all of the following:
+
+* The configured HTTPS endpoint is protected by IAP.
+* The assertion endpoint is reachable only through IAP, without a direct or alternative ingress path.
+* The configured audience is the exact assertion audience for the IAP resource protecting that endpoint.
+* The endpoint URL and audience refer to the same protected deployment.
+
+The assertion handler trusts the incoming IAP header and does not verify it. If the placement conditions are violated, an otherwise valid assertion obtained elsewhere could be returned independently of the current bearer. Assertions are not bound to individual requests, and the bridge does not prevent replay within their validity period.
+
+Configuration and deployment records do not establish that these conditions actually hold. Operators must verify their own deployment.
+
+== Credential acceptance
+
+Google OAuth authenticates the user and issues credentials. The OAuth client obtains and refreshes them. IAP evaluates the presented credential and applies resource access policy through IAM.
+
+For the access-token flow, configure the OAuth client for IAP programmatic access, grant the intended principals access to the IAP resource, and request the openid and email scopes. These are conditions for IAP acceptance, not independent checks performed by the bridge. The bridge does not infer which condition failed from a refusal.
+
+== Verification
+
+The bridge applies the following checks before returning a principal.
+
+[cols="1,3",options="header"]
+|===
+|Boundary |Check
+|Bearer |RFC 6750 b64token syntax; malformed credentials are rejected before transmission.
+|Transport |Fixed HTTPS endpoint; no userinfo or fragment, redirects or environment-configured proxy.
+|Response |HTTP 200 with a nonempty body of at most 16 KiB.
+|Algorithm |ES256 only, checked before signature verification.
+|Signature |IAP public keys and matching key ID, using Google's idtoken library.
+|Audience |Exact match against the nonempty configured audience.
+|Expiration |Expiration is checked by idtoken without additional clock skew.
+|Issuer |Exact match with https://cloud.google.com/iap.
+|Issued at |Present and no more than 30 seconds in the future.
+|Lifetime |Expiration minus issued-at is at most 11 minutes.
+|Subject |Nonempty sub claim.
+|Email |Nonempty email claim.
+|===
+
+The IAP JWK endpoint is https://www.gstatic.com/iap/verify/public_key-jwk.
+
+Signature, audience and expiration checks are delegated to Google's idtoken library. The other checks are performed by the bridge. The response size limit, transport restrictions, nonempty subject and email requirements, and enforcement of the lifetime bound are project acceptance policies; they are not all independent requirements imposed by Google or OAuth.
+
+The bridge does not store or cache bearer tokens or assertions, or include them in its logs or error strings. Public key caching is distinct from credential caching.
+
+== Guarantee and limitations
+
+A successful result establishes a principal from the verified assertion received in that call. Under the placement conditions above, and provided IAP accepted the presented bearer and issued the assertion, the principal represents that IAP authentication and access decision.
+
+User identity is established by Google OAuth. Application-specific authorization remains the application's responsibility. The bridge does not independently establish either.
+
+The following properties are not established by this library:
+
+* Rejection of credentials obtained through another OAuth client, or isolation between different client/resource configurations.
+* Binding of the original access token to the application's resource identifier under RFC 8707.
+* Full MCP authorization specification compliance, including the applicability of token passthrough restrictions to this verification flow.
+* Prevention of assertion replay or cryptographic binding of an assertion to a particular request.
+* The underlying cause of an IAP 401 or 403 response.
+* Correctness of the actual IAP, ingress, IAM and OAuth client configuration.
+
+In particular, the behavior of direct IAP deployments with respect to bypass and externally supplied assertion headers has not been independently established here. The precise client-to-resource acceptance rules for Google access tokens are also not established by the ID-token audience rules alone.
+
+== Identifiers and discovery
+
+The OAuth client ID, IAP resource identifier, assertion audience, verification endpoint URL and application resource identifier have distinct meanings. The operator configures their correspondence; the library does not derive or cryptographically bind them together.
+
+Protected Resource Metadata (PRM) is optional for the bridge. If advertised, its resource value must identify the actual protected application resource as required by RFC 9728. It is not the IAP assertion audience. The correspondence between externally exposed resource URIs and tunnel-rewritten endpoints must be established by the integration.
+
+== Failure semantics
+
+Rejected means the bridge detected malformed bearer syntax or observed an endpoint response of 401 or 403. It does not establish whether a refusal was caused by an invalid credential, denied access or configuration.
+
+Unavailable means no trustworthy authentication result was obtained: transport failure, unexpected response status, invalid response body, key retrieval failure or assertion verification failure. An invalid returned assertion is not evidence that the original credential was rejected.
+
+Both failure classes return a zero principal. Error reasons are fixed codes; the endpoint status is retained when available. Raw external errors and response bodies are not exposed through the bridge error.
+
+The MCP example returns a generic Bearer challenge for endpoint 401 and 403 responses. Omitting the error attribute for an endpoint 401 is a deliberate departure from the RFC 6750 section 3 SHOULD, because the cause of the refusal is not established. A 403 is treated as access refusal without asserting insufficient scope.
+
+== Evidence boundary
+
+The verification rules are based on the IAP signed-header documentation, OAuth RFCs and the behavior of Google's idtoken library. Not all cited normative text has been independently checked verbatim. Local tests exercise the implementation, but do not prove the deployment conditions or the interoperability properties listed above.
+
+See link:../README.adoc[README] for the external references.
