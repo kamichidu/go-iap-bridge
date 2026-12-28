@@ -367,7 +367,7 @@
       },
       "attributes": {
         "basis": "vendor_doc",
-        "checked": "access token を Authorization: Bearer で用いること、OAuth は本人確認のみで資源アクセスは IAM（sharing 文書）。allowlist は公式では主に OIDC の文脈。カスタム client の運用は PoC の観測。roles/iap.httpsResourceAccessor の role 名は PoC 記載で未再確認"
+        "checked": "access token を Authorization: Bearer で用いること、OAuth は本人確認のみで資源アクセスは IAM（sharing 文書）。allowlist は公式では主に OIDC の文脈。カスタム client の運用は PoC の観測。roles/iap.httpsResourceAccessor の role 名は Cloud Run MCP authentication 文書で原文照合済み（2026-12-28）"
       },
       "artifact_refs": [
         {
@@ -379,6 +379,11 @@
           "uri": "https://docs.cloud.google.com/iap/docs/sharing-oauth-clients",
           "revision": "2026-12-28 確認",
           "role": "OAuth client 共有"
+        },
+        {
+          "uri": "https://docs.cloud.google.com/run/docs/ai/authenticate-mcp-servers",
+          "revision": "2026-12-28 確認",
+          "role": "IAP IAM role and programmatic client"
         }
       ]
     },
@@ -1510,7 +1515,7 @@
       "id": "design.evidence-record",
       "level": "system_design",
       "kind": "record",
-      "statement": "PoC（prior prototype）由来の原理と、未立証の性質の区別を記録する。根拠の一覧と検証状況は README と open_items が正本。規格と公式文書の引用は要約ツール経由で、原文照合は未実施（result: inconclusive）。",
+      "statement": "PoC（prior prototype）由来の原理と、未立証の性質の区別を記録する。根拠の一覧は README.adoc、検証状況は docs/security-model.adoc と open_items に記録する。初回の要約ツールによる確認は inconclusive のまま保持し、2026-12-28 の公式文書・ソースの照合結果を追加記録する。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -1584,6 +1589,28 @@
           "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
           "observed_at": "2026-12-28T00:00:00Z",
           "notes": "必要 scope は openid と email"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://docs.cloud.google.com/run/docs/ai/authenticate-mcp-servers",
+            "role": "Cloud Run MCP authentication"
+          },
+          "result": "passed",
+          "method": "公式文書の原文表示で role と custom OAuth client の設定手順を照合。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "roles/iap.httpsResourceAccessor、programmatic access 用 allowlist。実環境の設定成立は未検証。"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://www.rfc-editor.org/rfc/rfc9728.html",
+            "role": "RFC 9728 §3, §3.1, §3.3"
+          },
+          "result": "inconclusive",
+          "method": "公式 RFC の原文と実装を静的照合。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "query を含む resource に対し、metadata URL の導出で query が失われる差分を確認。open.metadata-query を参照。"
         }
       ]
     },
@@ -3342,6 +3369,27 @@
         }
       ],
       "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.review-metadata-query",
+      "subject": "impl.pkg-oauthresource",
+      "activity": "5dfa33e5f6bbbc57e8c585b1d3df5677228a856c の oauthresource/resource.go を RFC 9728 §3, §3.1 と静的照合。parseResource は query を許容するが、New の metadataURL 構成は u.RawQuery を含めない。例: https://resource.example/mcp?tenant=a の metadata URL に query が残らない。req.resource-identifier は query を強制拒否しない。実装・設計の補正は別判断とし、現状の利用範囲を query-free URI と文書化する。",
+      "claims": [
+        "req.resource-identifier",
+        "req.resource-metadata"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/5dfa33e5f6bbbc57e8c585b1d3df5677228a856c/oauthresource/resource.go",
+          "revision": "5dfa33e5f6bbbc57e8c585b1d3df5677228a856c",
+          "role": "metadata URL construction"
+        },
+        {
+          "uri": "https://www.rfc-editor.org/rfc/rfc9728.html",
+          "role": "RFC 9728 §3, §3.1"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
     }
   ],
   "open_items": [
@@ -3416,8 +3464,8 @@
     },
     {
       "id": "open.role-name",
-      "statement": "roles/iap.httpsResourceAccessor は PoC 記載の role 名で、公式文書では再確認していない。",
-      "status": "open",
+      "statement": "roles/iap.httpsResourceAccessor は PoC 記載の role 名で、公式文書では再確認していない。 解消（2026-12-28）: Google Cloud の Authenticate MCP servers 文書の Grant access to the MCP server にて role 名を原文照合した（https://docs.cloud.google.com/run/docs/ai/authenticate-mcp-servers）。実配置の検証とは独立。",
+      "status": "resolved",
       "related_refs": [
         "pre.ca-oauth-client-access"
       ]
@@ -3460,6 +3508,17 @@
       "related_refs": [
         "req.challenge",
         "req.status-mapping-by-application"
+      ]
+    },
+    {
+      "id": "open.metadata-query",
+      "statement": "RFC 9728 §3, §3.1 は resource の query を metadata URL の導出に含める。現実装は query を許容するが metadata URL には含めない。現状は query-free URI に利用を限定するよう文書化した。query 対応または明示的拒否の設計判断・実装変更は未実施。",
+      "status": "open",
+      "related_refs": [
+        "req.resource-identifier",
+        "req.resource-metadata",
+        "design.resource-metadata",
+        "obs.review-metadata-query"
       ]
     }
   ],

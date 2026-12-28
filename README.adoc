@@ -12,13 +12,13 @@ go-iap-bridge brings Google Cloud Identity-Aware Proxy (IAP) authentication and 
 
 It presents a bearer token to a fixed IAP-protected HTTPS endpoint, verifies the signed assertion returned by that endpoint, and establishes a principal for the calling application.
 
-The core library is independent of MCP and HTTP routers. It does not implement an authorization server, token issuance or refresh, credential management, sessions, or application-specific authorization.
+The core package does not import an MCP SDK or an HTTP router. It does not implement an authorization server, token issuance or refresh, credential management, sessions, or application-specific authorization.
 
 The public API is an initial version and may change.
 
 == Motivation
 
-The design takes inspiration from Google's https://cloud.google.com/blog/products/identity-security/getting-started-with-cloud-identity-aware-proxy[Getting started with Cloud Identity-Aware Proxy]: centralize identity-aware access control rather than reimplement it in every application. The assertion endpoint pattern used here is this project's own adaptation, not a Google-prescribed deployment architecture.
+The design takes inspiration from Google's https://cloud.google.com/blog/products/identity-security/getting-started-with-cloud-identity-aware-proxy[Getting started with Cloud Identity-Aware Proxy]: IAP establishes the caller's identity and consults IAM for the resource access decision. The assertion endpoint pattern used here is this project's own adaptation, not a Google-prescribed deployment architecture.
 
 Authorization requirements arise from an application's trust boundaries and access policies, not from the protocol used to expose its capabilities.
 
@@ -87,7 +87,8 @@ The repository includes a standalone HTTP server and a container build definitio
 docker build -f cmd/iap-assertion/Dockerfile -t iap-assertion:local .
 ----
 
-Deploy the image to an IAP-protected service, for example Cloud Run. The server listens on PORT (default 8080) and runs as a non-root user in the supplied container.
+Deploy the image to an IAP-protected service, for example Cloud Run. The server listens on `PORT` (default 8080) and runs as a non-root user in the supplied container.
+The link:cmd/iap-assertion/Dockerfile[Dockerfile] pins both base images by digest: Go 1.26.12 on Debian 12 (bookworm) for the build and distroless static Debian 12 (`nonroot`) for the runtime.
 
 Alternatively, mount the assertion package's Handler in an existing IAP-protected service.
 
@@ -96,11 +97,11 @@ IMPORTANT: The endpoint must be reachable only through IAP. Do not expose the as
 === Configure Google OAuth and IAP
 
 * Configure an OAuth client and allow it for IAP programmatic access.
-* Grant the intended principals access to the protected IAP resource through IAM.
-* Configure the OAuth client to request the openid and email scopes.
+* Grant the intended principals access to the protected IAP resource through IAM (`roles/iap.httpsResourceAccessor`).
+* Request the `openid` and `email` scopes for the user access-token flow.
 * Identify the HTTPS URL of the assertion endpoint and the exact signed-assertion audience for its IAP resource.
 
-Consult the Google documentation in References for product-specific configuration. The bridge does not configure or verify the deployment itself.
+Google documents access-token use in its desktop programmatic authentication flow; the documented sign-in request includes `cred_ref=true`. Its Cloud Run MCP guide also describes custom OAuth clients for programmatic access. The bridge does not implement that flow or require a particular client implementation. See References for product-specific configuration and the link:docs/security-model.adoc[Security Model] for unverified acceptance properties.
 
 === Integrate with your application
 
@@ -169,7 +170,7 @@ The Error type exposes a fixed reason code and the endpoint HTTP status, when av
 
 MCP is an optional use case. The core bridge works without Protected Resource Metadata or an MCP SDK.
 
-The oauthresource package generates RFC 9728 metadata and Bearer challenges. The application mounts the metadata handler at its well-known path, advertises its own protected resource identifier, and chooses the authorization servers and supported scopes.
+The `oauthresource` package generates Protected Resource Metadata and Bearer challenges based on RFC 9728. The application mounts the metadata handler at its well-known path, advertises its own protected resource identifier, and chooses the authorization servers and supported scopes. Use a query-free resource URI: the helper does not preserve query components when constructing the metadata URL.
 
 See link:examples/mcp/main.go[the MCP example] for a stateless Streamable HTTP server using Google OAuth, the bridge and the MCP Go SDK.
 
@@ -178,8 +179,8 @@ The example maps authentication outcomes as follows:
 [cols="2,1,2",options="header"]
 |===
 |Outcome |HTTP status |Bearer challenge
-|No credential |401 |Without error
-|Malformed bearer |401 |invalid_token
+|No recognized Bearer credential |401 |Without error
+|Bearer value rejected by the bridge's syntax check |401 |invalid_token
 |Endpoint 401 |401 |Without error
 |Endpoint 403 |403 |Without error
 |Unavailable |503 |None
@@ -187,7 +188,7 @@ The example maps authentication outcomes as follows:
 
 Challenges include the resource_metadata URL. The generic endpoint 401 challenge deliberately omits the error attribute because the cause of refusal is unknown; this is a limited departure from RFC 6750 section 3's SHOULD.
 
-The bridge does not establish access-token resource binding or full MCP authorization specification compliance.
+The example demonstrates the integration; it is not a claim of full MCP authorization conformance. The MCP authorization specification requires tokens to be intended for the MCP resource and prohibits token passthrough. The bridge verifies the IAP assertion audience, not the incoming access-token audience, and presents the original bearer to the verification endpoint.
 
 == Security Model
 
@@ -203,7 +204,7 @@ See link:docs/security-model.adoc[Security Model] for the complete verification 
 
 The standalone assertion endpoint emits JSON structured logs using Go's slog package. It records startup, listen address, shutdown, server errors and per-request access information: server-generated request ID, method, path, status and duration.
 
-Method and path are recorded as observed. Query strings, headers, request bodies, bearer tokens and assertions are not collected as access-log fields. The application owns logging of its own authentication outcomes.
+Method and path are recorded as observed. Query strings, headers, request bodies, bearer tokens and assertions are not collected as access-log fields. Do not place credentials in URL paths. The application owns logging of its own authentication outcomes.
 
 == References
 
@@ -211,6 +212,9 @@ Method and path are recorded as observed. Query strings, headers, request bodies
 * https://docs.cloud.google.com/iap/docs/signed-headers-howto[IAP signed headers]
 * https://docs.cloud.google.com/iap/docs/authentication-howto[IAP programmatic authentication]
 * https://docs.cloud.google.com/iap/docs/sharing-oauth-clients[IAP OAuth client sharing]
+* https://docs.cloud.google.com/run/docs/ai/authenticate-mcp-servers[Cloud Run MCP authentication]
+* https://github.com/googleapis/google-api-go-client/blob/v0.319.0/idtoken/validate.go[Google idtoken verifier (v0.319.0)]
+* https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization[MCP Authorization (2025-11-25)]
 * https://www.rfc-editor.org/rfc/rfc6750.html[RFC 6750 — OAuth 2.0 Bearer Token Usage]
 * https://www.rfc-editor.org/rfc/rfc8707.html[RFC 8707 — Resource Indicators for OAuth 2.0]
 * https://www.rfc-editor.org/rfc/rfc9728.html[RFC 9728 — OAuth 2.0 Protected Resource Metadata]

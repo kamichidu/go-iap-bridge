@@ -20,7 +20,7 @@ Configuration and deployment records do not establish that these conditions actu
 
 Google OAuth authenticates the user and issues credentials. The OAuth client obtains and refreshes them. IAP evaluates the presented credential and applies resource access policy through IAM.
 
-For the access-token flow, configure the OAuth client for IAP programmatic access, grant the intended principals access to the IAP resource, and request the openid and email scopes. These are conditions for IAP acceptance, not independent checks performed by the bridge. The bridge does not infer which condition failed from a refusal.
+For the user access-token flow, configure the OAuth client for IAP programmatic access, grant the intended principals access to the IAP resource (`roles/iap.httpsResourceAccessor`), and request the `openid` and `email` scopes. Google's documented desktop sign-in flow includes `cred_ref=true` and supports either an ID token or an access token. This does not establish identical acceptance rules for every OAuth client or token type. These are conditions for IAP acceptance, not independent checks performed by the bridge. The bridge does not infer which condition failed from a refusal.
 
 == Verification
 
@@ -30,7 +30,7 @@ The bridge applies the following checks before returning a principal.
 |===
 |Boundary |Check
 |Bearer |RFC 6750 b64token syntax; malformed credentials are rejected before transmission.
-|Transport |Fixed HTTPS endpoint; no userinfo or fragment, redirects or environment-configured proxy.
+|Bearer transport |Fixed HTTPS endpoint; no userinfo or fragment, redirects or environment-configured proxy. Public-key retrieval uses a separate HTTP client.
 |Response |HTTP 200 with a nonempty body of at most 16 KiB.
 |Algorithm |ES256 only, checked before signature verification.
 |Signature |IAP public keys and matching key ID, using Google's idtoken library.
@@ -53,13 +53,13 @@ The bridge does not store or cache bearer tokens or assertions, or include them 
 
 A successful result establishes a principal from the verified assertion received in that call. Under the placement conditions above, and provided IAP accepted the presented bearer and issued the assertion, the principal represents that IAP authentication and access decision.
 
-User identity is established by Google OAuth. Application-specific authorization remains the application's responsibility. The bridge does not independently establish either.
+Google OAuth supplies credentials for identity establishment; IAP evaluates those credentials and resource access policy. The bridge establishes the application's principal from the verified assertion. Application-specific authorization remains the application's responsibility.
 
 The following properties are not established by this library:
 
 * Rejection of credentials obtained through another OAuth client, or isolation between different client/resource configurations.
 * Binding of the original access token to the application's resource identifier under RFC 8707.
-* Full MCP authorization specification compliance, including the applicability of token passthrough restrictions to this verification flow.
+* Full MCP authorization specification compliance. The MCP specification requires validation of the incoming access token's intended resource and prohibits token passthrough. The example does not establish the former, and the verification flow is not shown to be exempt from the latter.
 * Prevention of assertion replay or cryptographic binding of an assertion to a particular request.
 * The underlying cause of an IAP 401 or 403 response.
 * Correctness of the actual IAP, ingress, IAM and OAuth client configuration.
@@ -71,6 +71,8 @@ In particular, the behavior of direct IAP deployments with respect to bypass and
 The OAuth client ID, IAP resource identifier, assertion audience, verification endpoint URL and application resource identifier have distinct meanings. The operator configures their correspondence; the library does not derive or cryptographically bind them together.
 
 Protected Resource Metadata (PRM) is optional for the bridge. If advertised, its resource value must identify the actual protected application resource as required by RFC 9728. It is not the IAP assertion audience. The correspondence between externally exposed resource URIs and tunnel-rewritten endpoints must be established by the integration.
+
+Use query-free resource identifiers with `oauthresource`. RFC 9728 allows query components in exceptional cases and includes them when deriving the metadata URL; the current helper derives the URL from the scheme, host and path only.
 
 == Failure semantics
 
@@ -84,6 +86,6 @@ The MCP example returns a generic Bearer challenge for endpoint 401 and 403 resp
 
 == Evidence boundary
 
-The verification rules are based on the IAP signed-header documentation, OAuth RFCs and the behavior of Google's idtoken library. Not all cited normative text has been independently checked verbatim. Local tests exercise the implementation, but do not prove the deployment conditions or the interoperability properties listed above.
+The verification rules were cross-checked against the IAP signed-header and programmatic-authentication documentation, RFC 6750, RFC 8707, RFC 9728, the MCP authorization specification dated 2025-11-25, and the relevant validation functions in Google's idtoken v0.319.0 source. The review confirms the documented rules and identifies the limitations above; it is not a proof of full standards compliance. Local tests exercise the implementation, but do not prove the deployment conditions or interoperability properties.
 
 See link:../README.adoc[README] for the external references.
