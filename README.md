@@ -185,7 +185,7 @@ P5–P6 は G の合成項ではない。P7 も G に含まれない。
 
 目標と現実装は一致する（design-ir の `req.unavailable-semantics`、`req.rejected-semantics` に対応）。
 
-HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error.EndpointStatus` で区別する: endpoint の 403 は 403 で返し、その他の Rejected（形式不正と 401）は 401 と `error="invalid_token"` の challenge で返す。Unavailable は 503。この例の 401 → `invalid_token` は、観測された拒否に対する一つの応答規則であり、原因の断定ではない。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
+HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error` の `Reason` と `EndpointStatus` で区別する。形式不正（Bridge が送信前に判定）は 401 と `error="invalid_token"` の challenge。endpoint の 403 は 403 で challenge を付けない。endpoint の 401 は 401 と `resource_metadata` の challenge で、`error` を付けない（この応答は提示 token の無効を断定しない）。Unavailable は 503。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
 
 ## 根拠
 
@@ -211,16 +211,25 @@ HTTP status への写像と logging は Application の責務（`design.applicat
 
 ## 現実装との差
 
-目標（design-ir）と現実装（`main` の現コード）は、本コミットの時点で一致する。前回の設計査読（`7e8962d9e26af30446d08a4ee24321c12b0d3ba4`）時点の差は次のとおりで、本コミットで射影した。
+目標（design-ir）と現実装（`main` の現コード）の差。前回時点（`7e8962d9e26af30446d08a4ee24321c12b0d3ba4`）の差は射影して解消した。残る差は下表のみ。
 
-| 差（前回時点） | 目標 | 射影（本コミット） |
+### 射影済み（前回時点の差）
+
+| 差（前回時点） | 目標 | 射影 |
 |---|---|---|
-| assertion 検証失敗の分類 | Unavailable（V4–V12 の違反） | `bridge.go` の分類を Rejected の 2 理由（形式不正、endpoint の 401/403）だけに限定し、他は Unavailable にした |
-| 鍵 JSON の解析失敗、JWS 本体の不正 | Unavailable | 上と同じ分類規則で Unavailable になる（idtoken の型のないエラーは区別しない） |
-| metadata 位置の末尾スラッシュ | RFC 9728 §3.1 により削除（MUST） | `oauthresource` で `https://host/` の path を空にし、`/.well-known/oauth-protected-resource` とした |
-| 例の status 写像 | 写像は利用側の判断。EndpointStatus を用いる | 例で endpoint の 403 を 403 で返すようにした。401 と形式不正は従来どおり 401 |
+| assertion 検証失敗の分類 | Unavailable（V4–V12 の違反） | `bridge.go` の Rejected を形式不正と endpoint の 401/403 の 2 理由に限定。他は Unavailable |
+| 鍵 JSON の解析失敗、JWS 本体の不正 | Unavailable | 同じ分類規則で Unavailable |
+| metadata 位置の末尾スラッシュ | RFC 9728 §3.1 により削除（MUST） | `oauthresource` で `https://host/` の path を空にする |
+| 例の status 写像 | 利用側が EndpointStatus により写像。原因を断定しない | 例の写像を上記の規則に変更 |
 
-IR の `obs.impl-*` observation と `open.classification-decision` は、前回時点の差を記録したもので、本コミットでは変更していない。
+### 残る差
+
+| 差 | 目標 | 現実装 | 扱い |
+|---|---|---|---|
+| 例の endpoint 401 の challenge | `req.challenge`: 提示 token の認証失敗時は `error="invalid_token"` を含める（RFC 6750 §3 の SHOULD） | `error` を含めない（原因を断定しないため。ユーザー指示） | `open.challenge-error-on-endpoint-401`。判断が必要。`req.challenge` を変える場合は設計変更 |
+
+IR の `obs.impl-*`（前回時点）は保持している。射影結果は `obs.proj-*` として記録する。
+
 
 ## 未立証事項
 
@@ -249,7 +258,7 @@ go test -race ./... -count=1
 - `bridge_test.go`: 偽の IAP 鍵配布と ES256 署名の assertion で、Principal が確立されること、各拒否理由で Principal が確立されないこと、外部障害が拒否と区別されること、redirect が追従されないこと、資格情報が error に現れないこと、config の検証。
 - `assertion/handler_test.go`: assertion の返却、no-store、ヘッダ無しの 401、非 GET の 405。
 - `oauthresource/resource_test.go`: metadata の内容、well-known path、challenge の形式。
-- `examples/mcp/main_test.go`: 認証失敗の写像（401 と `error="invalid_token"`、endpoint の 403 は 403、外部障害の 503）。
+- `examples/mcp/main_test.go`: 認証失敗の写像（形式不正は 401 と `error="invalid_token"`、endpoint の 401 は 401 で `error` を含まない、endpoint の 403 は 403 で challenge を含まない）、Challenge の形式、外部障害の 503。
 
 これらのテストは現実装の挙動を検証する。分類の境界は、Rejected を形式不正と endpoint の 401/403 に限る規則（`bridge_test.go` の拒否表と Unavailable 表）で固定している。
 

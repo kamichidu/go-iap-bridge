@@ -9,9 +9,10 @@
 // Deployment precondition: Config.Endpoint must be placed behind IAP, with its
 // ingress restricted to IAP, and must return the x-goog-iap-jwt-assertion header
 // of the request (see package assertion). Config.Audience must be the IAP
-// resource of that endpoint. If this placement does not hold, the assertion is
-// not a trustworthy credential and the principal is not established. The
-// package cannot check the placement.
+// resource of that endpoint. The package cannot check this placement. If the
+// placement does not hold, the system guarantee does not hold either: a returned
+// principal may not reflect IAP's evaluation of the presented bearer. The package
+// does not prevent such a principal from being returned.
 package iapbridge
 
 import (

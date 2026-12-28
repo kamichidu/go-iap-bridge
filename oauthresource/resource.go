@@ -86,10 +86,11 @@ func (r *Resource) Handler() http.Handler {
 	})
 }
 
-// Challenge returns the WWW-Authenticate value for a 401 response (RFC 6750 §3).
-// tokenRejected is true when the client presented a token that was refused; the
-// error parameter is then set to invalid_token. It is false when no credential
-// was presented.
+// Challenge returns the WWW-Authenticate value for a 401 response (RFC 6750 §3)
+// that points the client to the metadata document. tokenRejected selects the
+// error parameter. True adds error="invalid_token", for a presented token that
+// the caller has determined to be invalid. False omits it, for a request without
+// a credential or for a refusal whose cause the caller has not determined.
 func (r *Resource) Challenge(tokenRejected bool) string {
 	if tokenRejected {
 		return `Bearer error="invalid_token", resource_metadata="` + r.metadataURL + `"`

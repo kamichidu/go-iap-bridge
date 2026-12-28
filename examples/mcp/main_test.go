@@ -103,14 +103,18 @@ func TestRejectionResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name      string
-		err       *iapbridge.Error
-		code      int
-		challenge bool
+		name          string
+		err           *iapbridge.Error
+		code          int
+		wantChallenge bool
+		wantError     bool
 	}{
-		{name: "malformed bearer", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonBearerMalformed}, code: http.StatusUnauthorized, challenge: true},
-		{name: "endpoint 401", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusUnauthorized}, code: http.StatusUnauthorized, challenge: true},
-		{name: "endpoint 403 is not an invalid token", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusForbidden}, code: http.StatusForbidden},
+		{name: "malformed bearer is an invalid token", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonBearerMalformed},
+			code: http.StatusUnauthorized, wantChallenge: true, wantError: true},
+		{name: "endpoint 401 carries no error parameter", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusUnauthorized},
+			code: http.StatusUnauthorized, wantChallenge: true, wantError: false},
+		{name: "endpoint 403 has no challenge", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusForbidden},
+			code: http.StatusForbidden, wantChallenge: false, wantError: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -118,11 +122,14 @@ func TestRejectionResponse(t *testing.T) {
 			if code != c.code {
 				t.Fatalf("status = %d, want %d", code, c.code)
 			}
-			if got := challenge != ""; got != c.challenge {
-				t.Fatalf("challenge = %q", challenge)
+			if got := challenge != ""; got != c.wantChallenge {
+				t.Fatalf("challenge = %q, want present=%v", challenge, c.wantChallenge)
 			}
-			if c.challenge && !strings.Contains(challenge, `error="invalid_token"`) {
-				t.Fatalf("challenge = %q, want error=invalid_token", challenge)
+			if got := strings.Contains(challenge, "error="); got != c.wantError {
+				t.Fatalf("challenge = %q, error parameter present=%v, want %v", challenge, got, c.wantError)
+			}
+			if c.wantChallenge && !strings.Contains(challenge, "resource_metadata=") {
+				t.Fatalf("challenge = %q, want resource_metadata", challenge)
 			}
 		})
 	}
