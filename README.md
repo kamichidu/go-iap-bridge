@@ -258,7 +258,7 @@ go test -race ./... -count=1
 - `bridge_test.go`: 偽の IAP 鍵配布と ES256 署名の assertion で、Principal が確立されること、各拒否理由で Principal が確立されないこと、外部障害が拒否と区別されること、redirect が追従されないこと、資格情報が error に現れないこと、config の検証。
 - `assertion/handler_test.go`: assertion の返却、no-store、ヘッダ無しの 401、非 GET の 405。
 - `oauthresource/resource_test.go`: metadata の内容、well-known path、challenge の形式（`ChallengeErrorNone`、`ChallengeErrorInvalidToken`、未知値では error 属性なし）。
-- `cmd/iap-assertion/main_test.go`: 成功・拒否・method 不正のアクセスログ、サーバー生成 request ID、JSON 形式、機密値の非露出。path は任意入力に資格情報が含まれうるため固定 `[redacted]` とし、未知 method は `OTHER` として記録する。
+- `cmd/iap-assertion/main_test.go`: 成功・拒否・method 不正のアクセスログ、サーバー生成 request ID、JSON 形式、機密値の非露出。path と method は `r.URL.Path` と `r.Method` の値をそのまま記録する。query、body、header、bearer、assertion はログに含めない。
 - `examples/mcp/main_test.go`: 認証失敗の写像（形式不正は 401 と `error="invalid_token"`、endpoint の 401 は 401 で `error` を含まない、endpoint の 403 は 403 で challenge を含む）、Challenge の形式（未定義 ChallengeError は error 属性なし）、外部障害の 503。
 
 これらのテストは現実装の挙動を検証する。分類の境界は、Rejected を形式不正と endpoint の 401/403 に限る規則（`bridge_test.go` の拒否表と Unavailable 表）で固定している。
@@ -271,7 +271,7 @@ docker run --rm -p 127.0.0.1:8080:8080 iap-assertion:local
 ```
 
 - multi-stage。ビルド段は `golang:1.26.12-bookworm`、実行段は `gcr.io/distroless/static-debian12:nonroot`。どちらも digest で固定している。digest は prior prototype の値を引き継いだもので、この骨格の作成時に `docker build` が成功することを確認した。
-- 実行ユーザーは `65532:65532`。待ち受けは `PORT`（既定 8080）。起動・終了・サーバーエラーと要求ごとの access log を `slog` JSON で出力する。access log は request ID、既知 method（未知は `OTHER`）、status、duration、固定 `[redacted]` path を記録し、query、body、header、資格情報、assertion は出力しない。request ID はサーバー生成で外部 header を採用しない。
+- 実行ユーザーは `65532:65532`。待ち受けは `PORT`（既定 8080）。起動・終了・サーバーエラーと要求ごとの access log を `slog` JSON で出力する。access log は request ID、`r.Method`、status、duration、`r.URL.Path` を記録し、query、body、header、資格情報、assertion は出力しない。起動時は listen address、サーバーエラー時はエラー内容を記録する。request ID はサーバー生成で外部 header を採用しない。
 
 ## ライセンス
 

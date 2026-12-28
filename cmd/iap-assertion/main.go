@@ -8,12 +8,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -31,7 +29,7 @@ func main() {
 		Handler:           accessLog(logger, assertion.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	logger.Info("server starting")
+	logger.Info("server starting", "addr", srv.Addr)
 
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- srv.ListenAndServe() }()
@@ -44,26 +42,22 @@ func main() {
 			logger.Info("server stopped")
 			return
 		}
-		logger.Error("server error", "error_kind", errorKind(err))
+		logger.Error("server error", "error", err)
 		os.Exit(1)
 	case sig := <-signals:
 		logger.Info("server stopping", "signal", sig.String())
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
-			logger.Error("server shutdown error", "error_kind", errorKind(err))
+			logger.Error("server shutdown error", "error", err)
 			os.Exit(1)
 		}
 		if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "error_kind", errorKind(err))
+			logger.Error("server error", "error", err)
 			os.Exit(1)
 		}
 		logger.Info("server stopped")
 	}
-}
-
-func errorKind(err error) string {
-	return fmt.Sprintf("%T", err)
 }
 
 func accessLog(logger *slog.Logger, next http.Handler) http.Handler {
@@ -74,8 +68,8 @@ func accessLog(logger *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(sw, r)
 		logger.Info("http request",
 			"request_id", requestID,
-			"method", safeMethod(r.Method),
-			"path", "[redacted]",
+			"method", r.Method,
+			"path", r.URL.Path,
 			"status", sw.resultStatus(),
 			"duration", time.Since(started).String(),
 		)
@@ -111,20 +105,6 @@ func (w *statusWriter) Write(body []byte) (int, error) {
 
 func newRequestID() string {
 	var id [16]byte
-	if _, err := rand.Read(id[:]); err == nil {
-		return hex.EncodeToString(id[:])
-	}
-	// A fresh timestamp-derived identifier remains server-generated if the OS
-	// random source is unavailable; it is not derived from request input.
-	return hex.EncodeToString([]byte(time.Now().UTC().Format("20060102150405.000000000")))
-}
-
-func safeMethod(method string) string {
-	switch strings.ToUpper(method) {
-	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
-		http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
-		return strings.ToUpper(method)
-	default:
-		return "OTHER"
-	}
+	rand.Read(id[:])
+	return hex.EncodeToString(id[:])
 }

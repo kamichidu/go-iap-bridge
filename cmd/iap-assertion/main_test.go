@@ -3,77 +3,102 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"log/slog"
+	"github.com/kamichidu/go-iap-bridge/assertion"
 )
 
-func TestAccessLogSafeStructuredFields(t *testing.T) {
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	secret := "credential-secret-xyz"
-	for _, tc := range []struct {
-		name   string
-		method string
-		status int
+func TestAccessLogWrapsAssertionHandler(t *testing.T) {
+	const (
+		assertionValue = "assertion-secret-value"
+		pathSecret     = "path-credential-observed"
+		querySecret    = "query-secret-value"
+		bodySecret     = "body-secret-value"
+		headerSecret   = "header-secret-value"
+		bearerSecret   = "bearer-secret-value"
+	)
+	cases := []struct {
+		name        string
+		method      string
+		path        string
+		assertion   string
+		wantStatus  int
+		wantBody    string
+		wantContent string
+		wantCache   string
+		wantAllow   string
 	}{
-		{name: "success", method: http.MethodGet, status: http.StatusOK},
-		{name: "rejected", method: http.MethodGet, status: http.StatusUnauthorized},
-		{name: "unsupported method", method: "SECRET-METHOD", status: http.StatusMethodNotAllowed},
-	} {
+		{
+			name: "assertion returned", method: http.MethodGet,
+			path: "/private/" + pathSecret, assertion: assertionValue,
+			wantStatus: http.StatusOK, wantBody: assertionValue,
+			wantContent: "text/plain; charset=utf-8", wantCache: "no-store",
+		},
+		{
+			name: "assertion absent", method: http.MethodGet,
+			path:       "/rejected/" + pathSecret,
+			wantStatus: http.StatusUnauthorized, wantBody: "unauthorized\n", wantContent: "text/plain; charset=utf-8",
+		},
+		{
+			name: "method rejected", method: "pOsT",
+			path:       "/method/" + pathSecret,
+			wantStatus: http.StatusMethodNotAllowed, wantBody: "method not allowed\n", wantContent: "text/plain; charset=utf-8", wantAllow: http.MethodGet,
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			logs.Reset()
-			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) })
-			req := httptest.NewRequest(tc.method, "/"+secret+"?q="+secret, strings.NewReader(secret))
-			req.Header.Set("Authorization", "Bearer "+secret)
-			req.Header.Set("X-Secret", secret)
-			req.Header.Set("X-Request-ID", "attacker-controlled-id")
-			rec := httptest.NewRecorder()
-			accessLog(logger, next).ServeHTTP(rec, req)
-			if rec.Code != tc.status {
-				t.Fatalf("response status = %d, want %d", rec.Code, tc.status)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			pathAndQuery := tc.path + "?private=" + querySecret
+			req := httptest.NewRequest(tc.method, pathAndQuery, strings.NewReader(bodySecret))
+			req.Header.Set("Authorization", "Bearer "+bearerSecret)
+			req.Header.Set("X-Secret", headerSecret)
+			req.Header.Set("X-Request-ID", "untrusted-external-request-id")
+			if tc.assertion != "" {
+				req.Header.Set(assertion.HeaderName, tc.assertion)
 			}
+			rec := httptest.NewRecorder()
+
+			accessLog(logger, assertion.Handler()).ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantStatus || rec.Body.String() != tc.wantBody {
+				t.Fatalf("response = (%d, %q), want (%d, %q)", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantBody)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantContent {
+				t.Errorf("Content-Type = %q, want %q", got, tc.wantContent)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, tc.wantCache)
+			}
+			if got := rec.Header().Get("Allow"); got != tc.wantAllow {
+				t.Errorf("Allow = %q, want %q", got, tc.wantAllow)
+			}
+
 			line := strings.TrimSpace(logs.String())
 			var fields map[string]any
 			if err := json.Unmarshal([]byte(line), &fields); err != nil {
 				t.Fatalf("invalid JSON log %q: %v", line, err)
 			}
-			if fields["status"] != float64(tc.status) || fields["path"] != "[redacted]" {
-				t.Fatalf("log fields = %#v", fields)
+			if fields["method"] != tc.method || fields["path"] != tc.path || fields["status"] != float64(tc.wantStatus) {
+				t.Fatalf("access log values = %#v, want method %q path %q status %d", fields, tc.method, tc.path, tc.wantStatus)
 			}
-			if fields["method"] != tc.method && tc.method != "SECRET-METHOD" {
-				t.Fatalf("method = %v, want %s", fields["method"], tc.method)
-			}
-			if tc.method == "SECRET-METHOD" && fields["method"] != "OTHER" {
-				t.Fatalf("unsafe method was logged: %v", fields["method"])
-			}
-			id, ok := fields["request_id"].(string)
-			if !ok || id == "" || id == "attacker-controlled-id" {
+			requestID, ok := fields["request_id"].(string)
+			if !ok || requestID == "" || requestID == "untrusted-external-request-id" {
 				t.Fatalf("request_id = %#v", fields["request_id"])
 			}
 			if _, ok := fields["duration"].(string); !ok {
 				t.Fatalf("duration missing: %#v", fields)
 			}
-			for _, forbidden := range []string{secret, "attacker-controlled-id", "Authorization", "X-Secret"} {
+			for _, forbidden := range []string{querySecret, bodySecret, headerSecret, bearerSecret, assertionValue, "Authorization", assertion.HeaderName, "X-Secret", "untrusted-external-request-id"} {
 				if strings.Contains(line, forbidden) {
-					t.Fatalf("log contains forbidden input %q: %s", forbidden, line)
+					t.Errorf("log contains excluded request data %q: %s", forbidden, line)
 				}
 			}
 		})
-	}
-}
-
-func TestSafeMethodAndRequestIDs(t *testing.T) {
-	if got := safeMethod("get"); got != http.MethodGet {
-		t.Fatalf("safeMethod(get) = %q", got)
-	}
-	if got := safeMethod("x-secret"); got != "OTHER" {
-		t.Fatalf("safeMethod(unknown) = %q", got)
-	}
-	if a, b := newRequestID(), newRequestID(); a == "" || a == b {
-		t.Fatalf("request IDs are empty or repeated: %q, %q", a, b)
 	}
 }

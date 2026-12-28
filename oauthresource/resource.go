@@ -99,8 +99,8 @@ const (
 // Challenge returns the WWW-Authenticate value (RFC 6750 §3) that points the
 // client to the metadata document. It is not limited to 401 responses; the
 // caller decides which responses carry it. Only ChallengeErrorInvalidToken is
-// emitted as an error parameter. Unknown values fail closed to no error
-// parameter and are never copied into the header.
+// emitted as an error parameter. Other values do not produce an error
+// parameter.
 func (r *Resource) Challenge(code ChallengeError) string {
 	if code == ChallengeErrorInvalidToken {
 		return `Bearer error="invalid_token", resource_metadata="` + r.metadataURL + `"`
