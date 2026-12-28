@@ -97,10 +97,13 @@ func TestChallengeNamesMetadataURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	const metadata = `resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"`
-	if got, want := r.Challenge(false), "Bearer "+metadata; got != want {
-		t.Fatalf("Challenge(false) = %q, want %q", got, want)
+	if got, want := r.Challenge(ChallengeErrorNone), "Bearer "+metadata; got != want {
+		t.Fatalf("Challenge(ChallengeErrorNone) = %q, want %q", got, want)
 	}
-	if got, want := r.Challenge(true), `Bearer error="invalid_token", `+metadata; got != want {
-		t.Fatalf("Challenge(true) = %q, want %q", got, want)
+	if got, want := r.Challenge(ChallengeErrorInvalidToken), `Bearer error="invalid_token", `+metadata; got != want {
+		t.Fatalf("Challenge(ChallengeErrorInvalidToken) = %q, want %q", got, want)
+	}
+	if got, want := r.Challenge(ChallengeError("secret\"\r\nInjected: yes")), "Bearer "+metadata; got != want {
+		t.Fatalf("Challenge(unknown) = %q, want %q", got, want)
 	}
 }

@@ -66,7 +66,7 @@ func requireBearer(bridge *iapbridge.Bridge, res *oauthresource.Resource, next h
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bearer, ok := bearerToken(r)
 		if !ok {
-			w.Header().Set("WWW-Authenticate", res.Challenge(false))
+			w.Header().Set("WWW-Authenticate", res.Challenge(oauthresource.ChallengeErrorNone))
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -98,12 +98,12 @@ func rejectionResponse(err error, res *oauthresource.Resource) (int, string) {
 	if errors.As(err, &ie) {
 		switch {
 		case ie.EndpointStatus == http.StatusForbidden:
-			return http.StatusForbidden, res.Challenge(false)
+			return http.StatusForbidden, res.Challenge(oauthresource.ChallengeErrorNone)
 		case ie.Reason == iapbridge.ReasonBearerMalformed:
-			return http.StatusUnauthorized, res.Challenge(true)
+			return http.StatusUnauthorized, res.Challenge(oauthresource.ChallengeErrorInvalidToken)
 		}
 	}
-	return http.StatusUnauthorized, res.Challenge(false)
+	return http.StatusUnauthorized, res.Challenge(oauthresource.ChallengeErrorNone)
 }
 
 // bearerToken returns the token of an Authorization header with the Bearer scheme.

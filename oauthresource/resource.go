@@ -86,15 +86,23 @@ func (r *Resource) Handler() http.Handler {
 	})
 }
 
+// ChallengeError identifies the optional RFC 6750 challenge error parameter.
+type ChallengeError string
+
+const (
+	// ChallengeErrorNone omits the error parameter.
+	ChallengeErrorNone ChallengeError = ""
+	// ChallengeErrorInvalidToken identifies a token known to be invalid.
+	ChallengeErrorInvalidToken ChallengeError = "invalid_token"
+)
+
 // Challenge returns the WWW-Authenticate value (RFC 6750 §3) that points the
 // client to the metadata document. It is not limited to 401 responses; the
-// caller decides which responses carry it. tokenRejected selects the error
-// parameter. True adds error="invalid_token", for a presented token that the
-// caller has determined to be invalid. False omits the error parameter, for a
-// request without a credential or for a refusal whose cause the caller has not
-// determined.
-func (r *Resource) Challenge(tokenRejected bool) string {
-	if tokenRejected {
+// caller decides which responses carry it. Only ChallengeErrorInvalidToken is
+// emitted as an error parameter. Unknown values fail closed to no error
+// parameter and are never copied into the header.
+func (r *Resource) Challenge(code ChallengeError) string {
+	if code == ChallengeErrorInvalidToken {
 		return `Bearer error="invalid_token", resource_metadata="` + r.metadataURL + `"`
 	}
 	return `Bearer resource_metadata="` + r.metadataURL + `"`
