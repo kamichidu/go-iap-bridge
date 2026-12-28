@@ -788,7 +788,6 @@
         ]
       },
       "attributes": {
-        "composition": "conjunction of trust-path conditions (P1-P4), IAP acceptance (req.iap-acceptance), and Bridge principal establishment (req.principal-establishment, which depends on V1-V12)",
         "P7_included": false
       }
     },
@@ -948,7 +947,7 @@
       "id": "req.challenge",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "401 応答の WWW-Authenticate は Bearer を用い、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。error パラメータは RFC 6750 §3 の条件に従い、次を区別する。(a) 資格情報を提示しなかった場合は含めない（RFC 6750 §3: SHOULD NOT）。(b) 提示 token が認証に失敗し、その原因が RFC 6750 §3.1 の invalid_token（期限切れ、失効、形式不正、その他の無効）に該当すると Bridge または利用側が判定した場合は error=\"invalid_token\" を含める（RFC 6750 §3: SHOULD）。(c) 提示 token が認証に失敗したが、原因を判定できない場合（endpoint の 401 の観測）は error を含めない。これは RFC 6750 §3 の SHOULD からの逸脱であり、範囲は (c) に限る。理由は、401 の観測から invalid_token の原因を断定しないことである。(d) endpoint の 403 には challenge を付けていない（open.challenge-403）。RFC 6750 §3 は、提示 token がアクセスを可能にしない場合の WWW-Authenticate を MUST とするため、この扱いは文言上 MUST からの逸脱に当たりうる。適合の判断は未了。拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。",
+      "statement": "401 および 403 応答の WWW-Authenticate について、challenge の付与と error パラメータの付与を別々に定める。応答の対応は次のとおり。(a) 資格情報を提示しない要求: 401、challenge あり、error なし。(b) 形式不正の資格情報: 401、challenge あり、error=\"invalid_token\"。(c) 提示された資格情報が endpoint に拒否された 401: 401、challenge あり、error なし。(d) 提示された資格情報が endpoint に拒否された 403: 403、challenge あり、error なし。(e) Unavailable: 503、challenge なし。(1) challenge の付与: 上の (a)–(d) の応答には、Bearer の WWW-Authenticate を付与し、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。RFC 6750 §3 は、資格情報を提示しない場合、または提示された token がアクセスを可能にしない場合の WWW-Authenticate を MUST とする。(a)–(d) はこの MUST に従う。(e) には付与しない。(2) error の付与: error=\"invalid_token\" は、提示された資格情報が RFC 6750 §3.1 の invalid_token（期限切れ、失効、形式不正、その他の無効）に該当すると Bridge が判定した場合（(b)）にだけ付与する。RFC 6750 §3 は、提示 token を含み認証が失敗した場合の error を SHOULD とし、資格情報を提示しない場合の error を SHOULD NOT とする。(a) は SHOULD NOT に従う。(b) は SHOULD に従う。(c) は error を付与しない。endpoint の 401 の観測から invalid_token の原因を断定しないためであり、RFC 6750 §3 の error の SHOULD からの逸脱である。この逸脱の範囲は (c) に限る。(d) は error を付与しない。403 は認証の失敗ではなくアクセス拒否として扱い（RFC 6750 §3 の「認証に失敗した」の文言に当たらないという解釈）、§3.1 の insufficient_scope も観測から断定しない。(3) 拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -3369,8 +3368,8 @@
     },
     {
       "id": "open.challenge-403",
-      "status": "open",
-      "statement": "endpoint の 403 の応答に WWW-Authenticate を付けていない（7d0e221e52bc1cb6c29187098c41f549211da67b）。RFC 6750 §3 は、提示 token がアクセスを可能にしない場合に WWW-Authenticate を含めることを MUST とする。403 の challenge の内容（insufficient_scope などの選択）は、Bridge も利用側も観測から断定できない。error を含めない challenge（resource_metadata のみ）を付けるか、MUST からの逸脱として受容するかは判断事項。",
+      "status": "resolved",
+      "statement": "endpoint の 403 の応答に WWW-Authenticate を付けていない（7d0e221e52bc1cb6c29187098c41f549211da67b）。RFC 6750 §3 は、提示 token がアクセスを可能にしない場合に WWW-Authenticate を含めることを MUST とする。403 の challenge の内容（insufficient_scope などの選択）は、Bridge も利用側も観測から断定できない。error を含めない challenge（resource_metadata のみ）を付けるか、MUST からの逸脱として受容するかは判断事項。 解消（設計判断、ce86801d509c60574547f7ce5cb351c4e49b40de の後続コミット）: endpoint の 403 には challenge を付与し、error は付与しない（req.challenge (d)）。この判断は RFC 6750 §3 の challenge の MUST を満たし、原因を断定しない。403 を認証失敗と読まない点は RFC の文言に基づく解釈である。",
       "related_refs": [
         "req.challenge",
         "req.status-mapping-by-application"
