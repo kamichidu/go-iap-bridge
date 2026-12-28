@@ -3255,6 +3255,39 @@
         }
       ],
       "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.proj-challenge-table",
+      "subject": "impl.examples-mcp",
+      "activity": "projection at d8eda8cdcf7ac536e30731208023370f62aa59cb: 次の応答対応を実装した。資格情報なし 401（challenge あり、error なし）。形式不正 401（challenge あり、error=invalid_token）。endpoint 401 は 401（challenge あり、error なし）。endpoint 403 は 403（challenge あり、error なし）。Unavailable 503（challenge なし）。tests: examples/mcp TestRejectionResponse。403 の challenge を外す変異でテストが失敗することを確認。req.challenge の応答表と一致する。",
+      "claims": [
+        "req.challenge",
+        "req.status-mapping-by-application"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/d8eda8cdcf7ac536e30731208023370f62aa59cb/examples/mcp/main.go",
+          "revision": "d8eda8cdcf7ac536e30731208023370f62aa59cb",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.proj-challenge",
+      "subject": "impl.pkg-oauthresource",
+      "activity": "projection at d8eda8cdcf7ac536e30731208023370f62aa59cb: Challenge(tokenRejected) のコメントは 401 に限らないことを明記し、error パラメータの意味を呼び出し側の判定に合わせた。API と出力は変更なし。",
+      "claims": [
+        "req.challenge"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/d8eda8cdcf7ac536e30731208023370f62aa59cb/oauthresource/resource.go",
+          "revision": "d8eda8cdcf7ac536e30731208023370f62aa59cb",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
     }
   ],
   "open_items": [
