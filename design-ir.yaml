@@ -947,7 +947,7 @@
       "id": "req.challenge",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "401 および 403 応答の WWW-Authenticate について、challenge の付与と error パラメータの付与を別々に定める。応答の対応は次のとおり。(a) 資格情報を提示しない要求: 401、challenge あり、error なし。(b) 形式不正の資格情報: 401、challenge あり、error=\"invalid_token\"。(c) 提示された資格情報が endpoint に拒否された 401: 401、challenge あり、error なし。(d) 提示された資格情報が endpoint に拒否された 403: 403、challenge あり、error なし。(e) Unavailable: 503、challenge なし。(1) challenge の付与: 上の (a)–(d) の応答には、Bearer の WWW-Authenticate を付与し、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。RFC 6750 §3 は、資格情報を提示しない場合、または提示された token がアクセスを可能にしない場合の WWW-Authenticate を MUST とする。(a)–(d) はこの MUST に従う。(e) には付与しない。(2) error の付与: error=\"invalid_token\" は、提示された資格情報が RFC 6750 §3.1 の invalid_token（期限切れ、失効、形式不正、その他の無効）に該当すると Bridge が判定した場合（(b)）にだけ付与する。RFC 6750 §3 は、提示 token を含み認証が失敗した場合の error を SHOULD とし、資格情報を提示しない場合の error を SHOULD NOT とする。(a) は SHOULD NOT に従う。(b) は SHOULD に従う。(c) は error を付与しない。endpoint の 401 の観測から invalid_token の原因を断定しないためであり、RFC 6750 §3 の error の SHOULD からの逸脱である。この逸脱の範囲は (c) に限る。(d) は error を付与しない。403 は認証の失敗ではなくアクセス拒否として扱い（RFC 6750 §3 の「認証に失敗した」の文言に当たらないという解釈）、§3.1 の insufficient_scope も観測から断定しない。(3) 拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。 Public API は Challenge(code ChallengeError) string とし、ChallengeError は string 型、ChallengeErrorNone=\"\" と ChallengeErrorInvalidToken=\"invalid_token\" のみを定義する。未定義値は error 属性に使わず、ChallengeErrorNone と同じ challenge（error 属性なし）を返す。",
+      "statement": "401 および 403 応答の WWW-Authenticate について、challenge の付与と error パラメータの付与を別々に定める。応答の対応は次のとおり。(a) 資格情報を提示しない要求: 401、challenge あり、error なし。(b) 形式不正の資格情報: 401、challenge あり、error=\"invalid_token\"。(c) 提示された資格情報が endpoint に拒否された 401: 401、challenge あり、error なし。(d) 提示された資格情報が endpoint に拒否された 403: 403、challenge あり、error なし。(e) Unavailable: 503、challenge なし。(1) challenge の付与: 上の (a)–(d) の応答には、Bearer の WWW-Authenticate を付与し、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。RFC 6750 §3 は、資格情報を提示しない場合、または提示された token がアクセスを可能にしない場合の WWW-Authenticate を MUST とする。(a)–(d) はこの MUST に従う。(e) には付与しない。(2) error の付与: error=\"invalid_token\" は、提示された資格情報が RFC 6750 §3.1 の invalid_token（期限切れ、失効、形式不正、その他の無効）に該当すると Bridge が判定した場合（(b)）にだけ付与する。RFC 6750 §3 は、提示 token を含み認証が失敗した場合の error を SHOULD とし、資格情報を提示しない場合の error を SHOULD NOT とする。(a) は SHOULD NOT に従う。(b) は SHOULD に従う。(c) は error を付与しない。endpoint の 401 の観測から invalid_token の原因を断定しないためであり、RFC 6750 §3 の error の SHOULD からの逸脱である。この逸脱の範囲は (c) に限る。(d) は error を付与しない。403 は認証の失敗ではなくアクセス拒否として扱い（RFC 6750 §3 の「認証に失敗した」の文言に当たらないという解釈）、§3.1 の insufficient_scope も観測から断定しない。(3) 拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。 challenge の error 属性は、提示資格情報が invalid_token と判定された場合にだけ error=\"invalid_token\" とする。その他（未定義の入力値を含む）は error 属性を出力しない。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -991,7 +991,7 @@
       "id": "req.iap-assertion-access-log",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "cmd/iap-assertion は標準ライブラリ slog の JSON 構造化ログで起動、正常終了、サーバーエラーおよび各 HTTP 要求のアクセス（request ID、method、status、duration）を記録する。request ID はサーバー生成し外部値を採用しない。method は HTTP method token として記録する。URL path は資格情報等の任意入力を含みうるため生値を記録せず、固定値 [redacted] とする。query、body、全ヘッダー、資格情報、assertion は記録しない。ログ機構は cmd に閉じ、既存の HTTP 応答挙動を保持する。"
+      "statement": "cmd/iap-assertion は標準ライブラリ slog の JSON 構造化ログで起動、正常終了、サーバーエラーおよび各 HTTP 要求のアクセス（request ID、r.Method、r.URL.Path、status、duration）を記録する。request ID はサーバー生成し外部値を採用しない。query、body、全ヘッダー、bearer、assertion はアクセスログに記録しない。サーバー起動時は listen address、サーバーエラー時は実際のエラー内容を記録する。アクセスログ機構は cmd に閉じ、既存の HTTP 応答挙動を保持する。"
     },
     {
       "id": "req.evidence-boundary",
@@ -1648,7 +1648,7 @@
       "id": "impl.pkg-oauthresource",
       "level": "implementation",
       "kind": "package",
-      "statement": "github.com/kamichidu/go-iap-bridge/oauthresource。Config、New、Resource（Path、Handler、Challenge(code ChallengeError)）。ChallengeError は None と InvalidToken のみを定義し、未定義値は error 属性なしとして扱う。標準ライブラリのみ。",
+      "statement": "github.com/kamichidu/go-iap-bridge/oauthresource。Config、New、Resource（Path、Handler、Challenge(code ChallengeError)）。ChallengeError は string 型。ChallengeErrorNone は \"\"、ChallengeErrorInvalidToken は \"invalid_token\"。未知値では error 属性を出力しない。標準ライブラリのみ。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -1667,7 +1667,7 @@
       "id": "impl.cmd-iap-assertion",
       "level": "implementation",
       "kind": "package",
-      "statement": "github.com/kamichidu/go-iap-bridge/cmd/iap-assertion。assertion.Handler を PORT で待ち受け、標準ライブラリ slog の JSON 形式で起動・終了・サーバーエラーとアクセス（サーバー生成 request ID、method、status、duration、固定の安全な path 表現）を記録する。query、body、header、資格情報、assertion、生 path は記録しない。request ID は外部入力から採用しない。ログ機構は cmd に閉じ、HTTP 応答挙動を変えない。Dockerfile は同 binary のみを含む。",
+      "statement": "github.com/kamichidu/go-iap-bridge/cmd/iap-assertion。assertion.Handler を PORT で待ち受け、標準ライブラリ slog の JSON 形式で起動・終了・サーバーエラーとアクセス（サーバー生成 request ID、r.Method、r.URL.Path、status、duration）を記録する。query、body、header、bearer、assertion はアクセスログに出さず、listen address とサーバーエラーの実内容は起動・エラーログに記録する。graceful shutdown を行う。ログ機構は cmd に閉じ、HTTP 応答挙動を変えない。Dockerfile は同 binary のみを含む。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -3123,6 +3123,18 @@
       "attributes": {
         "allocation": "owner"
       }
+    },
+    {
+      "id": "rel.impl.cmd-iap-assertion.realizes.req.iap-assertion-access-log",
+      "from": "impl.cmd-iap-assertion",
+      "type": "realizes",
+      "to": "req.iap-assertion-access-log"
+    },
+    {
+      "id": "rel.req.iap-assertion-access-log.depends_on.req.credential-non-retention",
+      "from": "req.iap-assertion-access-log",
+      "type": "depends_on",
+      "to": "req.credential-non-retention"
     }
   ],
   "observations": [
@@ -3309,6 +3321,24 @@
           "uri": "https://github.com/kamichidu/go-iap-bridge/blob/20e9fab45be89dfe89b91c4e7ed620929ebfdc6a/design-ir.yaml",
           "revision": "20e9fab45be89dfe89b91c4e7ed620929ebfdc6a",
           "role": "approved design baseline"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.review-correction-2026-12-access-log-challenge",
+      "subject": "impl.cmd-iap-assertion",
+      "activity": "review correction at f80adf5fd6d97611e3112d968f99b0acc6e76e18: access log records r.URL.Path and r.Method as observed, without redacted/OTHER/uppercased substitutions; it excludes query, headers, body, bearer and assertion. Startup logs listen address and server errors include their actual content. crypto/rand.Read has no timestamp fallback under the Go 1.26 contract. Integration verification wraps assertion.Handler. Challenge unknown-value behavior remains omission of the error attribute; \"fail closed\" wording was removed. Prior observations are retained and this observation records the correction.",
+      "claims": [
+        "req.iap-assertion-access-log",
+        "req.credential-non-retention",
+        "req.challenge"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/f80adf5fd6d97611e3112d968f99b0acc6e76e18/design-ir.yaml",
+          "revision": "f80adf5fd6d97611e3112d968f99b0acc6e76e18",
+          "role": "design baseline for review correction"
         }
       ],
       "observed_at": "2026-12-28T00:00:00Z"
