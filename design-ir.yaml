@@ -3440,8 +3440,8 @@
     },
     {
       "id": "open.license",
-      "statement": "LICENSE の種類はユーザーが未指定のため含めていない。決定はユーザーの判断事項。",
-      "status": "open",
+      "statement": "LICENSE の種類はユーザーが未指定のため含めていない。決定はユーザーの判断事項。 解消（2026-12-28）: ユーザーが MIT License を指定し、LICENSE を追加した（a7c67af73025467372e42722419a1221acf2d106）。",
+      "status": "resolved",
       "related_refs": []
     },
     {
