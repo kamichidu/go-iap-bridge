@@ -788,7 +788,7 @@
         ]
       },
       "attributes": {
-        "composition": "conjunction of configuration conditions (P1-P6) and verification conditions (V1-V12)",
+        "composition": "conjunction of trust-path conditions (P1-P4), IAP acceptance (req.iap-acceptance), and Bridge principal establishment (req.principal-establishment, which depends on V1-V12)",
         "P7_included": false
       }
     },
@@ -948,7 +948,7 @@
       "id": "req.challenge",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "401 応答の WWW-Authenticate は Bearer を用い、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。提示 token の認証が失敗した場合は error=\"invalid_token\" を含める（RFC 6750 §3 は SHOULD）。資格情報を提示しなかった場合は error を含めない（SHOULD NOT）。拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。",
+      "statement": "401 応答の WWW-Authenticate は Bearer を用い、resource_metadata に metadata の URL を含める（RFC 9728 §5.1 が定義。MAY）。error パラメータは RFC 6750 §3 の条件に従い、次を区別する。(a) 資格情報を提示しなかった場合は含めない（RFC 6750 §3: SHOULD NOT）。(b) 提示 token が認証に失敗し、その原因が RFC 6750 §3.1 の invalid_token（期限切れ、失効、形式不正、その他の無効）に該当すると Bridge または利用側が判定した場合は error=\"invalid_token\" を含める（RFC 6750 §3: SHOULD）。(c) 提示 token が認証に失敗したが、原因を判定できない場合（endpoint の 401 の観測）は error を含めない。これは RFC 6750 §3 の SHOULD からの逸脱であり、範囲は (c) に限る。理由は、401 の観測から invalid_token の原因を断定しないことである。(d) endpoint の 403 には challenge を付けていない（open.challenge-403）。RFC 6750 §3 は、提示 token がアクセスを可能にしない場合の WWW-Authenticate を MUST とするため、この扱いは文言上 MUST からの逸脱に当たりうる。適合の判断は未了。拡張属性は RFC 6750 §3 が許容する。RFC 9728 §5.1 は RFC 6750 を拡張するとは明記していない。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -1586,7 +1586,7 @@
       "id": "design.placement-record",
       "level": "system_design",
       "kind": "record",
-      "statement": "配置前提（P1–P6、P7 は任意）の文書記録。記録であり、実行や検証ではない（req.role-separation）。P1–P6 の成立を示す証拠ではない。",
+      "statement": "信頼境界の配置条件（P1–P4）と IAP の受理条件（P5–P6）の文書記録。P7 は任意の discovery 補助で、記録の対象に含めてよい。記録であり、実行や検証ではない（req.role-separation）。P1–P6 の成立を示す証拠ではない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -3234,6 +3234,28 @@
         }
       ],
       "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.review-challenge",
+      "subject": "impl.examples-mcp",
+      "activity": "review at b442e2af2e7714a626e015f673bde046e03e8fc9 (code revision 7d0e221e52bc1cb6c29187098c41f549211da67b, unchanged by this design commit): endpoint 401 は 401 で error を含まない。原因未確定のため、RFC 6750 §3 の SHOULD からの逸脱として範囲を限定して記録する。endpoint 403 は 403 で WWW-Authenticate を付けない。RFC 6750 §3 の MUST（提示 token がアクセスを可能にしない場合）に文言上該当しうるため、open.challenge-403 とする。",
+      "claims": [
+        "req.challenge",
+        "req.status-mapping-by-application"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/7d0e221e52bc1cb6c29187098c41f549211da67b/examples/mcp/main.go",
+          "revision": "7d0e221e52bc1cb6c29187098c41f549211da67b",
+          "role": "rejectionResponse"
+        },
+        {
+          "uri": "https://www.rfc-editor.org/rfc/rfc6750.html",
+          "revision": "2026-12-28 確認（rfc6750.txt の原文）",
+          "role": "§3, §3.1"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
     }
   ],
   "open_items": [
@@ -3338,8 +3360,17 @@
     },
     {
       "id": "open.challenge-error-on-endpoint-401",
+      "status": "resolved",
+      "statement": "req.challenge は、提示 token の認証失敗時に error=\"invalid_token\" を含めることを要求する（RFC 6750 §3 の SHOULD）。一方、endpoint の 401 は原因を断定しない扱いとしたため、例は error を含めない（7d0e221e52bc1cb6c29187098c41f549211da67b）。両者は一致しない。req.challenge を変えるか、例の扱いを変えるかは判断事項。 解消（b442e2af2e7714a626e015f673bde046e03e8fc9）: req.challenge を RFC 6750 §3 の条件に合わせて書き直した。endpoint の 401 で error を含めない扱いは、SHOULD からの逸脱として範囲（原因未確定の 401）を限定して記録した。",
+      "related_refs": [
+        "req.challenge",
+        "req.status-mapping-by-application"
+      ]
+    },
+    {
+      "id": "open.challenge-403",
       "status": "open",
-      "statement": "req.challenge は、提示 token の認証失敗時に error=\"invalid_token\" を含めることを要求する（RFC 6750 §3 の SHOULD）。一方、endpoint の 401 は原因を断定しない扱いとしたため、例は error を含めない（7d0e221e52bc1cb6c29187098c41f549211da67b）。両者は一致しない。req.challenge を変えるか、例の扱いを変えるかは判断事項。",
+      "statement": "endpoint の 403 の応答に WWW-Authenticate を付けていない（7d0e221e52bc1cb6c29187098c41f549211da67b）。RFC 6750 §3 は、提示 token がアクセスを可能にしない場合に WWW-Authenticate を含めることを MUST とする。403 の challenge の内容（insufficient_scope などの選択）は、Bridge も利用側も観測から断定できない。error を含めない challenge（resource_metadata のみ）を付けるか、MUST からの逸脱として受容するかは判断事項。",
       "related_refs": [
         "req.challenge",
         "req.status-mapping-by-application"

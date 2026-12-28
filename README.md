@@ -150,7 +150,7 @@ G は次の合成である（design-ir では `req.system-guarantee` が以下�
 P5–P6 は G の合成項ではない。P7 も G に含まれない。
 
 - **Bridge 単独では G を実現しない。** Bridge が実現するのは 3 である（`design.bridge`）。1 と 2 は配置と IAP に依存する。
-- **配置の記録は G を実現しない。** `design.placement-record` は P1–P6 の文書記録であり、実行や検証ではない（`req.role-separation`）。P1–P6 の実行は運用者と OAuth Client の設定（`resp.trust-boundary-configuration`、`resp.credential-acceptance-configuration`、`resp.token-scope-request`）が担う。記録は実行を証明せず、実行の記録は P1–P6 の成立を保証しない。
+- **配置の記録は G を実現しない。** `design.placement-record` は、信頼境界の配置条件（P1–P4）と IAP の受理条件（P5–P6）の文書記録であり、実行や検証ではない（`req.role-separation`）。P1–P6 の実行は運用者と OAuth Client の設定（`resp.trust-boundary-configuration`、`resp.credential-acceptance-configuration`、`resp.token-scope-request`）が担う。記録は実行を証明せず、実行の記録は P1–P6 の成立を保証しない。
 - P1 または P2 が成立しない場合、V1–V12 が満たされても、Principal が提示 bearer の IAP 受理に由来することは保証されない。assertion は要求に束縛されず、寿命内で再利用されうるため、IAP 以外の経路から得られた有効な assertion が返されうる（推論）。配置条件の違反は「必ず Principal が確立されない」を意味しない。
 
 **非保証**（`req.system-non-guarantee`）: 別 client の bearer の拒否（`open.cross-client-isolation`）、PRM resource と token 対象の束縛（`open.resource-binding`）、MCP 仕様の full compliance（`open.mcp-compliance`）、assertion の要求非束縛による再利用の排除（`open.assertion-replay`）、IAP の 401/403 の原因の判定（`open.iap-status-meaning`）、業務権限。
@@ -185,7 +185,7 @@ P5–P6 は G の合成項ではない。P7 も G に含まれない。
 
 目標と現実装は一致する（design-ir の `req.unavailable-semantics`、`req.rejected-semantics` に対応）。
 
-HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error` の `Reason` と `EndpointStatus` で区別する。形式不正（Bridge が送信前に判定）は 401 と `error="invalid_token"` の challenge。endpoint の 403 は 403 で challenge を付けない。endpoint の 401 は 401 と `resource_metadata` の challenge で、`error` を付けない（この応答は提示 token の無効を断定しない）。Unavailable は 503。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
+HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error` の `Reason` と `EndpointStatus` で区別する。形式不正（Bridge が送信前に判定）は 401 と `error="invalid_token"` の challenge。endpoint の 401 は 401 と `resource_metadata` の challenge で、`error` を付けない。原因を判定できないためであり、RFC 6750 §3 の SHOULD からの逸脱の範囲はこの場合に限る（`req.challenge`）。endpoint の 403 は 403 で challenge を付けない（`open.challenge-403`）。Unavailable は 503。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
 
 ## 根拠
 
@@ -199,7 +199,7 @@ HTTP status への写像と logging は Application の責務（`design.applicat
 | RFC 9728 §3.3 | 確認 | 値は保護リソース識別子と **MUST** 同一 |
 | RFC 9728 §5、§5.1 | 確認 | `resource_metadata` パラメータを定義（MAY）。RFC 6750 を拡張するとの明記はない。他の認証方式にも用いてよいとする |
 | [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750.html) §2.1 | 確認 | b64token の ABNF（V1） |
-| RFC 6750 §3、§3.1 | 確認 | 拡張属性は許容。提示 token の失敗時は error を含める（SHOULD）。資格情報が無い場合は含めない（SHOULD NOT）。invalid_token の定義 |
+| RFC 6750 §3、§3.1 | 確認（原文を取得） | error の SHOULD は「提示 token を含み認証が失敗した場合」に限る。値は §3.1 のコード。資格情報が無い場合は含めない（SHOULD NOT）。提示 token がアクセスを可能にしない場合は WWW-Authenticate を含める（MUST） |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html) §2 | 確認 | token 要求の resource 値は絶対 URI で fragment を含まない（MUST NOT）。認可サーバは audience へ写像してよい。RFC 9728 の識別子とは別の規定 |
 | [IAP signed headers](https://docs.cloud.google.com/iap/docs/signed-headers-howto) | 確認（2026-12-28） | ヘッダ名、ES256、iss（Must）、product 別 aud（Must）、iat（Must past）、exp（Must future）、skew 30 秒、maximum lifetime、sub と email（Use this value）、JWK URL（`public_key-jwk`）、LB による除去と迂回時の偽造の記述 |
 | [IAP programmatic authentication](https://docs.cloud.google.com/iap/docs/authentication-howto) | 確認（2026-12-28） | access token を `Authorization: Bearer` で用いる。OIDC の aud は IAP の client ID の文脈で記述される。401（aud 不一致、OIDC の場合）の例を確認。403 は code sample の文言のみ |
@@ -226,7 +226,8 @@ HTTP status への写像と logging は Application の責務（`design.applicat
 
 | 差 | 目標 | 現実装 | 扱い |
 |---|---|---|---|
-| 例の endpoint 401 の challenge | `req.challenge`: 提示 token の認証失敗時は `error="invalid_token"` を含める（RFC 6750 §3 の SHOULD） | `error` を含めない（原因を断定しないため。ユーザー指示） | `open.challenge-error-on-endpoint-401`。判断が必要。`req.challenge` を変える場合は設計変更 |
+| endpoint の 401 の challenge | RFC 6750 §3 の SHOULD: 認証失敗時は `error` を含める（`req.challenge` は原因の判定に応じて (b)/(c) を区別） | 原因未確定のため `error` を含めない | 範囲を限定した SHOULD からの逸脱として受容（`open.challenge-error-on-endpoint-401` は解消） |
+| endpoint の 403 の challenge | RFC 6750 §3 の MUST（提示 token がアクセスを可能にしない場合に WWW-Authenticate を含める） | challenge を付けない | 文言上 MUST からの逸脱に当たりうる。判断は未了（`open.challenge-403`） |
 
 IR の `obs.impl-*`（前回時点）は保持している。射影結果は `obs.proj-*` として記録する。
 
