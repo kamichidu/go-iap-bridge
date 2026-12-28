@@ -9,7 +9,7 @@
     "title": "go-iap-bridge 最小骨格（設計査読 3 版）",
     "domain": "iap-principal-establishment",
     "profile": "skeleton",
-    "description": "IAP の背後に直接配置されない Application が、IAP の認証認可結果を用いて Principal を確立するための設計。目標設計と現実装の差は observation として記録する。信頼境界の条件（P1–P4）、資格情報受理条件（P5–P6）、任意の discovery 補助（P7）、検証条件（V1–V12）を分離し、システム保証は配置条件と検証条件の合成として relation で表す。"
+    "description": "IAP の背後に直接配置されない Application が、IAP の認証認可結果を用いて Principal を確立するための設計。目標設計と現実装の差は observation として記録する。信頼経路の条件（P1–P4）、IAP の受理（req.iap-acceptance）、資格情報受理条件（P5–P6）、任意の discovery 補助（P7）、検証条件（V1–V12）を分離し、システム保証はそれらの合成として relation で表す。"
   },
   "nodes": [
     {
@@ -202,7 +202,8 @@
           "pre.ca-oauth-client-access",
           "pre.discovery-prm-identity",
           "req.system-guarantee",
-          "req.system-non-guarantee"
+          "req.system-non-guarantee",
+          "req.iap-acceptance"
         ]
       }
     },
@@ -267,7 +268,7 @@
       "id": "pre.tb-iap-protected",
       "level": "system_requirement",
       "kind": "precondition",
-      "statement": "P1 信頼境界: Config.Endpoint の URL は IAP で保護されたリソースを指す。IAP は要求を backend へ転送する前に提示 bearer を評価し、IAM でアクセスを判定する。backend は IAP が付与した x-goog-iap-jwt-assertion を受けたときに限り assertion を返す。",
+      "statement": "P1 信頼境界: Config.Endpoint の URL は IAP で保護されたリソースを指す。endpoint への要求は IAP を経由して backend に届く。IAP による評価と受理は req.iap-acceptance が規定する。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -318,7 +319,7 @@
       "id": "pre.tb-audience-correspondence",
       "level": "system_requirement",
       "kind": "precondition",
-      "statement": "P3 信頼境界: Config.Audience は、Config.Endpoint を保護する IAP リソースに対して IAP が assertion の aud に設定する値（product 別の形式）と完全に一致する。",
+      "statement": "P3 信頼境界: Config.Audience は、IAP が Config.Endpoint を保護するリソースについて assertion の aud に設定する値（product 別の形式）と完全に一致する。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -341,7 +342,7 @@
       "id": "pre.tb-endpoint-correspondence",
       "level": "system_requirement",
       "kind": "precondition",
-      "statement": "P4 信頼境界: Config.Endpoint の URL は、Config.Audience の IAP リソースで保護された endpoint の URL である。両者の対応は配置者が設定し、ライブラリは自動で結び付けず検証もしない。",
+      "statement": "P4 信頼境界: Config.Endpoint の URL は、P3 の IAP リソースで保護された endpoint の URL である。両者の対応は配置者が設定し、ライブラリは自動で結びつけない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -357,7 +358,7 @@
       "id": "pre.ca-oauth-client-access",
       "level": "system_requirement",
       "kind": "precondition",
-      "statement": "P5 資格情報受理条件: 提示 access token を取得した OAuth client は IAP の programmatic access の設定で許可されており、利用者（または service account）は当該リソースへの IAP アクセスを IAM で許可されている。Bridge は client ID も IAM も検査しない。",
+      "statement": "P5 資格情報受理条件: IAP の programmatic access で、提示 access token を取得した OAuth client が許可されており、利用者（または service account）が当該リソースへの IAP アクセスを IAM で許可されている。これらは運用者が IAP と IAM に設定する。Bridge は検査しない。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -385,7 +386,7 @@
       "id": "pre.ca-token-scopes",
       "level": "system_requirement",
       "kind": "precondition",
-      "statement": "P6 資格情報受理条件: 提示 access token は openid と email の scope を含む。",
+      "statement": "P6 資格情報受理条件: 提示 access token は openid と email の scope を含む。scope は OAuth Client がトークン要求で指定する。Bridge は検査しない。",
       "provenance": {
         "origin": "imported",
         "source_refs": [
@@ -698,7 +699,7 @@
       "id": "req.principal-establishment",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "Authenticate は、V1–V12 がすべて満たされ、かつ endpoint の応答がこの呼び出しで得られた場合にのみ Principal を返す。それ以外は零値を返す。",
+      "statement": "Authenticate は、V1–V12 がすべて満たされ、かつ endpoint の応答がこの呼び出しで得られた場合にのみ Principal を返す。それ以外は零値を返す。IAP の受理（P5–P6 を含む）は Bridge の判定条件ではない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -711,7 +712,7 @@
       "id": "req.rejected-semantics",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "Rejected は、提示資格情報が明示的に拒否されたことを表す。対象は (a) V1 に反する bearer を Bridge が送信前に拒否した場合、(b) endpoint が 401 または 403 を返した場合（EndpointStatus に記録）。(b) の 401 と 403 が資格情報の無効、アクセス拒否、設定の誤りのいずれを表すかは、Bridge は判定せず、観測からも断定しない。assertion の検証失敗は含まない。",
+      "statement": "Rejected は、提示資格情報の拒否が Bridge により判定または観測されたことを表す。対象は (a) V1 に反する bearer を Bridge が送信前に形式不正と判定した場合、(b) endpoint が 401 または 403 を返したこと（EndpointStatus に記録）。(b) は拒否の観測であり、資格情報の不正、アクセス拒否、設定の誤りのいずれであるかを観測から断定しない。assertion の検証失敗は含まない（Unavailable）。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -728,7 +729,7 @@
       "id": "req.unavailable-semantics",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "Unavailable は、信頼できる認証認可結果を得られなかったことを表す。対象は、endpoint に到達できない、200 以外の非拒否応答（3xx を含む）、不正な本文、IAP 鍵の取得失敗、返却 assertion の検証失敗（V4–V12 の違反）。返却 assertion の破損や検証基盤の異常は、元の資格情報の拒否を意味しない。",
+      "statement": "Unavailable は、信頼できる認証認可結果を得られなかったことを表す。対象は、endpoint に到達できない、200 以外の非拒否応答（3xx を含む）、不正な本文、IAP 鍵の取得失敗、および返却 assertion の検証失敗（V4–V12 の違反）。返却 assertion の破損や検証基盤の異常は、元の資格情報の拒否を意味しない。検証に失敗した assertion は、提示資格情報が拒否されたことの証拠ではない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -753,7 +754,7 @@
       "id": "req.status-mapping-by-application",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "HTTP status への写像は利用側が行う。Rejected を一律に 401 invalid_token とせず、利用側は EndpointStatus を含む Error の情報を用いて写像を決める。ライブラリは 401/403 から原因を推定せず、新しいエラー体系を設けない。",
+      "statement": "HTTP status への写像は利用側が行う。Rejected を一律に 401 invalid_token とはしない。利用側は Error の EndpointStatus により 401 と 403 を区別して写像してよいが、その区別を原因の断定として扱わない。ライブラリは理由から原因を推定せず、新しいエラー体系を設けない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -778,7 +779,7 @@
       "id": "req.system-guarantee",
       "level": "system_requirement",
       "kind": "obligation",
-      "statement": "システム保証（G）: Principal が返された場合、次が成立する。(a) V1–V12 がすべて満たされる。(b) その assertion は、この呼び出しで提示された bearer を Config.Endpoint の IAP が評価した結果として返されたものである。(b) は P1–P6 の成立に依存する。(c) 利用者の本人性は Google OAuth の範囲、業務権限は Application の範囲であり、この保証に含まれない。G は配置条件（P1–P6）と検証条件（V1–V12）の合成であり、どちらか一方だけでは成立しない。",
+      "statement": "システム保証（G）: Principal が返された場合、次が成立する。(a) P1–P4 が成立する経路で、この呼び出しに提示された bearer を IAP が受理し、assertion を発行した（req.iap-acceptance）。(b) Bridge が、その assertion を V1–V12 で検証して Principal を確立した（req.principal-establishment）。(c) 利用者の本人性は Google OAuth の範囲、業務権限は Application の範囲であり、この保証に含まれない。G は P1–P4、IAP の受理、Bridge の検証の合成であり、どれか一つだけでは成立しない。P5–P6 は IAP の受理条件であり、G の合成項ではない（不成立は Rejected として観測される）。P7 は G に含まれない。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -1292,7 +1293,7 @@
       "id": "resp.credential-acceptance-configuration",
       "level": "system_design",
       "kind": "responsibility",
-      "statement": "資格情報受理条件の設定（P5–P6）",
+      "statement": "IAP の programmatic access の許可と IAM の設定（P5）",
       "provenance": {
         "origin": "derived",
         "source_refs": [
@@ -1504,14 +1505,82 @@
       "id": "design.evidence-record",
       "level": "system_design",
       "kind": "record",
-      "statement": "PoC（prior prototype）由来の原理と、未立証の性質の区別を記録する。根拠の一覧と検証状況は README と open_items が正本。",
+      "statement": "PoC（prior prototype）由来の原理と、未立証の性質の区別を記録する。根拠の一覧と検証状況は README と open_items が正本。規格と公式文書の引用は要約ツール経由で、原文照合は未実施（result: inconclusive）。",
       "provenance": {
         "origin": "derived",
         "source_refs": [
           "req.evidence-boundary",
           "req.system-non-guarantee"
         ]
-      }
+      },
+      "evidence": [
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://www.rfc-editor.org/rfc/rfc9728.html",
+            "role": "RFC 9728"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "確認節: §1.2, §2, §3, §3.1, §3.3, §5, §5.1"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://www.rfc-editor.org/rfc/rfc6750.html",
+            "role": "RFC 6750"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "確認節: §2.1, §3, §3.1"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://www.rfc-editor.org/rfc/rfc8707.html",
+            "role": "RFC 8707"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "確認節: §2"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://docs.cloud.google.com/iap/docs/signed-headers-howto",
+            "role": "IAP signed headers"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "ヘッダ、ES256、iss、aud、iat、exp、skew、lifetime、sub と email の記述"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://docs.cloud.google.com/iap/docs/authentication-howto",
+            "role": "IAP programmatic authentication"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "access token の Bearer 利用、401 の観測例、403 は code sample のみ"
+        },
+        {
+          "kind": "specification",
+          "artifact": {
+            "uri": "https://docs.cloud.google.com/iap/docs/sharing-oauth-clients",
+            "role": "IAP OAuth client sharing"
+          },
+          "result": "inconclusive",
+          "method": "要約ツール経由の引用。原文との逐語照合は未実施。",
+          "observed_at": "2026-12-28T00:00:00Z",
+          "notes": "必要 scope は openid と email"
+        }
+      ]
     },
     {
       "id": "design.placement-record",
@@ -1626,6 +1695,36 @@
           "role": "examples/mcp/main.go"
         }
       ]
+    },
+    {
+      "id": "req.iap-acceptance",
+      "level": "system_requirement",
+      "kind": "obligation",
+      "statement": "IAP は、P1–P4 が成立する経路で提示された bearer のうち、受理したものにだけ x-goog-iap-jwt-assertion を付与する。受理の判定は IAP の責務であり（P5–P6 の条件を含む）、Bridge は再判定しない。",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "pre.tb-iap-protected",
+          "pre.ca-oauth-client-access"
+        ]
+      },
+      "attributes": {
+        "basis": "vendor_doc",
+        "normative": "external contract (IAP)",
+        "checked": "signed-headers: 受理された要求へのヘッダ付与の記述を要約ツール経由で確認。受理の具体的な判定基準は公式文書で列挙されていない（open.iap-status-meaning）"
+      }
+    },
+    {
+      "id": "resp.token-scope-request",
+      "level": "system_design",
+      "kind": "responsibility",
+      "statement": "アクセストークン要求で scope（openid と email を含む）を指定する（P6）",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "input.review-responsibility"
+        ]
+      }
     }
   ],
   "relations": [
@@ -1922,174 +2021,6 @@
       "from": "req.minimal-surface",
       "type": "depends_on",
       "to": "input.api"
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.tb-iap-protected",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.tb-iap-protected",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.tb-ingress-iap-only",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.tb-ingress-iap-only",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.tb-audience-correspondence",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.tb-audience-correspondence",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.tb-endpoint-correspondence",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.tb-endpoint-correspondence",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.ca-oauth-client-access",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.ca-oauth-client-access",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.pre.ca-token-scopes",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "pre.ca-token-scopes",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v1-bearer-syntax",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v1-bearer-syntax",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v2-endpoint-transport",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v2-endpoint-transport",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v3-response-shape",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v3-response-shape",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v4-alg-es256",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v4-alg-es256",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v5-signature",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v5-signature",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v6-audience",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v6-audience",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v7-expiry",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v7-expiry",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v8-issuer",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v8-issuer",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v9-issued-at",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v9-issued-at",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v10-lifetime",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v10-lifetime",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v11-subject",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v11-subject",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.system-guarantee.depends_on.req.v12-email",
-      "from": "req.system-guarantee",
-      "type": "depends_on",
-      "to": "req.v12-email",
-      "attributes": {
-        "role": "composition term"
-      }
-    },
-    {
-      "id": "rel.req.principal-establishment.depends_on.req.system-guarantee",
-      "from": "req.principal-establishment",
-      "type": "depends_on",
-      "to": "req.system-guarantee"
     },
     {
       "id": "rel.req.rejected-semantics.depends_on.req.rejection-is-normal",
@@ -2680,12 +2611,6 @@
       "to": "pre.ca-oauth-client-access"
     },
     {
-      "id": "rel.resp.credential-acceptance-configuration.satisfies.pre.ca-token-scopes",
-      "from": "resp.credential-acceptance-configuration",
-      "type": "satisfies",
-      "to": "pre.ca-token-scopes"
-    },
-    {
       "id": "rel.resp.discovery-advertisement.satisfies.pre.discovery-prm-identity",
       "from": "resp.discovery-advertisement",
       "type": "satisfies",
@@ -2855,6 +2780,343 @@
         "step": 13,
         "statement": "Application が Principal を受け取り、業務権限を判定する",
         "relation_kind": "flow"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.pre.tb-iap-protected",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "pre.tb-iap-protected",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.pre.tb-ingress-iap-only",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "pre.tb-ingress-iap-only",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.pre.tb-audience-correspondence",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "pre.tb-audience-correspondence",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.pre.tb-endpoint-correspondence",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "pre.tb-endpoint-correspondence",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.req.iap-acceptance",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "req.iap-acceptance",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.system-guarantee.depends_on.req.principal-establishment",
+      "from": "req.system-guarantee",
+      "type": "depends_on",
+      "to": "req.principal-establishment",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.system-guarantee"
+        ]
+      },
+      "attributes": {
+        "role": "composition term"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v1-bearer-syntax",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v1-bearer-syntax",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v2-endpoint-transport",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v2-endpoint-transport",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v3-response-shape",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v3-response-shape",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v4-alg-es256",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v4-alg-es256",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v5-signature",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v5-signature",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v6-audience",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v6-audience",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v7-expiry",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v7-expiry",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v8-issuer",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v8-issuer",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v9-issued-at",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v9-issued-at",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v10-lifetime",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v10-lifetime",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v11-subject",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v11-subject",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.req.principal-establishment.depends_on.req.v12-email",
+      "from": "req.principal-establishment",
+      "type": "depends_on",
+      "to": "req.v12-email",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "req.principal-establishment"
+        ]
+      },
+      "attributes": {
+        "role": "condition"
+      }
+    },
+    {
+      "id": "rel.pre.ca-oauth-client-access.supports.req.iap-acceptance",
+      "from": "pre.ca-oauth-client-access",
+      "type": "supports",
+      "to": "req.iap-acceptance",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "pre.ca-oauth-client-access"
+        ]
+      },
+      "attributes": {}
+    },
+    {
+      "id": "rel.pre.ca-token-scopes.supports.req.iap-acceptance",
+      "from": "pre.ca-token-scopes",
+      "type": "supports",
+      "to": "req.iap-acceptance",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "pre.ca-token-scopes"
+        ]
+      },
+      "attributes": {}
+    },
+    {
+      "id": "rel.resp.presented-credential-evaluation.satisfies.req.iap-acceptance",
+      "from": "resp.presented-credential-evaluation",
+      "type": "satisfies",
+      "to": "req.iap-acceptance",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "resp.presented-credential-evaluation"
+        ]
+      },
+      "attributes": {}
+    },
+    {
+      "id": "rel.resp.token-scope-request.satisfies.pre.ca-token-scopes",
+      "from": "resp.token-scope-request",
+      "type": "satisfies",
+      "to": "pre.ca-token-scopes",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "resp.token-scope-request"
+        ]
+      },
+      "attributes": {}
+    },
+    {
+      "id": "rel.actor.oauth-client.realizes.resp.token-scope-request",
+      "from": "actor.oauth-client",
+      "type": "realizes",
+      "to": "resp.token-scope-request",
+      "provenance": {
+        "origin": "derived",
+        "source_refs": [
+          "actor.oauth-client"
+        ]
+      },
+      "attributes": {
+        "allocation": "owner"
       }
     }
   ],
@@ -3030,21 +3292,6 @@
       "affected_refs": [
         "exch.bearer",
         "exch.assertion"
-      ],
-      "status": "unresolved",
-      "provenance": {
-        "origin": "derived"
-      }
-    },
-    {
-      "id": "gap.evidence-verbatim",
-      "statement": "規格と公式文書の引用は要約ツールを経由した。逐語照合の方法と強さは evidence の kind と result では表せない。引用の強さは attributes の basis と artifact の注記で示す。",
-      "reason": "insufficient_evidence_model",
-      "affected_refs": [
-        "req.resource-identifier",
-        "req.resource-metadata",
-        "req.challenge",
-        "req.v5-signature"
       ],
       "status": "unresolved",
       "provenance": {
