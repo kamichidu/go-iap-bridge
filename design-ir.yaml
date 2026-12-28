@@ -3166,6 +3166,74 @@
           "role": "requireBearer"
         }
       ]
+    },
+    {
+      "id": "obs.proj-classification",
+      "subject": "impl.pkg-iapbridge",
+      "activity": "projection at 7d0e221e52bc1cb6c29187098c41f549211da67b: bridge.go の Rejected は bearer_malformed と endpoint_unauthorized の 2 理由に限定。assertion 検証失敗（key 解析失敗を含む）と他の理由は Unavailable。bridge_test.go の拒否表と Unavailable 表で固定。目標と一致。",
+      "claims": [
+        "req.rejected-semantics",
+        "req.unavailable-semantics",
+        "req.principal-establishment"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/7d0e221e52bc1cb6c29187098c41f549211da67b/bridge.go",
+          "revision": "7d0e221e52bc1cb6c29187098c41f549211da67b",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.proj-metadata-path",
+      "subject": "impl.pkg-oauthresource",
+      "activity": "projection at 7d0e221e52bc1cb6c29187098c41f549211da67b: https://host/ の resource は末尾スラッシュを除いて /.well-known/oauth-protected-resource とする。oauthresource/resource_test.go で固定。目標と一致。",
+      "claims": [
+        "req.resource-metadata"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/7d0e221e52bc1cb6c29187098c41f549211da67b/oauthresource/resource.go",
+          "revision": "7d0e221e52bc1cb6c29187098c41f549211da67b",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.proj-challenge",
+      "subject": "impl.pkg-oauthresource",
+      "activity": "revision 7d0e221e52bc1cb6c29187098c41f549211da67b: Challenge(tokenRejected) のコメントを、呼び出し側が提示 token の無効を判定したかどうかに合わせた。API と出力は変更なし。",
+      "claims": [
+        "req.challenge"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/7d0e221e52bc1cb6c29187098c41f549211da67b/oauthresource/resource.go",
+          "revision": "7d0e221e52bc1cb6c29187098c41f549211da67b",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "obs.proj-example-mapping",
+      "subject": "impl.examples-mcp",
+      "activity": "projection at 7d0e221e52bc1cb6c29187098c41f549211da67b: 形式不正（Bridge が判定）は 401 と error=invalid_token。endpoint の 401 は 401 で error を含めない。endpoint の 403 は 403 で challenge なし。Unavailable は 503。req.challenge の SHOULD（error を含める）と endpoint 401 の扱いは一致しない（open.challenge-error-on-endpoint-401）。",
+      "claims": [
+        "req.status-mapping-by-application",
+        "req.challenge",
+        "req.rejected-semantics"
+      ],
+      "artifact_refs": [
+        {
+          "uri": "https://github.com/kamichidu/go-iap-bridge/blob/7d0e221e52bc1cb6c29187098c41f549211da67b/examples/mcp/main.go",
+          "revision": "7d0e221e52bc1cb6c29187098c41f549211da67b",
+          "role": "projection target"
+        }
+      ],
+      "observed_at": "2026-12-28T00:00:00Z"
     }
   ],
   "open_items": [
@@ -3231,8 +3299,8 @@
     },
     {
       "id": "open.classification-decision",
-      "statement": "返却 assertion の検証失敗を Unavailable とする目標に対し、現実装は ErrRejected に分類する（obs.impl-classification）。変更はユーザーの判断事項。",
-      "status": "open",
+      "statement": "返却 assertion の検証失敗を Unavailable とする目標に対し、現実装は ErrRejected に分類する（obs.impl-classification）。変更はユーザーの判断事項。 解消（7d0e221e52bc1cb6c29187098c41f549211da67b）: 前回の射影指示に従い、assertion 検証失敗は Unavailable とし、実装を射影した。",
+      "status": "resolved",
       "related_refs": [
         "req.unavailable-semantics",
         "req.rejected-semantics"
@@ -3248,8 +3316,8 @@
     },
     {
       "id": "open.key-decode-classification",
-      "statement": "idtoken の型のないエラーのうち、鍵取得の transport 失敗と HTTP ステータスの失敗だけを key_set_unavailable とする。鍵 JSON の解析失敗や JWS 本体の不正は assertion の検証失敗（Unavailable の対象）として扱うが、idtoken が区別できないため現実装では ErrRejected になる（open.classification-decision と同じ判断に従う）。",
-      "status": "open",
+      "statement": "idtoken の型のないエラーのうち、鍵取得の transport 失敗と HTTP ステータスの失敗だけを key_set_unavailable とする。鍵 JSON の解析失敗や JWS 本体の不正は assertion の検証失敗（Unavailable の対象）として扱うが、idtoken が区別できないため現実装では ErrRejected になる（open.classification-decision と同じ判断に従う）。 解消（7d0e221e52bc1cb6c29187098c41f549211da67b）: 同じ分類規則により、鍵 JSON の解析失敗と JWS 本体の不正は Unavailable とした。idtoken の型のないエラーは区別しない点は変わらない。",
+      "status": "resolved",
       "related_refs": [
         "design.assertion-verification"
       ]
@@ -3267,6 +3335,15 @@
       "statement": "LICENSE の種類はユーザーが未指定のため含めていない。決定はユーザーの判断事項。",
       "status": "open",
       "related_refs": []
+    },
+    {
+      "id": "open.challenge-error-on-endpoint-401",
+      "status": "open",
+      "statement": "req.challenge は、提示 token の認証失敗時に error=\"invalid_token\" を含めることを要求する（RFC 6750 §3 の SHOULD）。一方、endpoint の 401 は原因を断定しない扱いとしたため、例は error を含めない（7d0e221e52bc1cb6c29187098c41f549211da67b）。両者は一致しない。req.challenge を変えるか、例の扱いを変えるかは判断事項。",
+      "related_refs": [
+        "req.challenge",
+        "req.status-mapping-by-application"
+      ]
     }
   ],
   "representation_gaps": [
