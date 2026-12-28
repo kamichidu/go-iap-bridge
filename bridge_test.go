@@ -221,6 +221,13 @@ func TestAuthenticateEstablishesPrincipal(t *testing.T) {
 	}
 }
 
+// withClaims makes the endpoint return an assertion whose claims mutate has changed.
+func withClaims(mutate func(map[string]any)) func(t *testing.T, h *harness) {
+	return func(t *testing.T, h *harness) {
+		h.setReply(endpointReply{body: h.iap.assertion(t, mutate)})
+	}
+}
+
 func TestAuthenticateRejectsWithoutEstablishingPrincipal(t *testing.T) {
 	type tc struct {
 		name         string
@@ -229,11 +236,6 @@ func TestAuthenticateRejectsWithoutEstablishingPrincipal(t *testing.T) {
 		reason       string
 		status       int
 		endpointHits int32
-	}
-	withClaims := func(mutate func(map[string]any)) func(t *testing.T, h *harness) {
-		return func(t *testing.T, h *harness) {
-			h.setReply(endpointReply{body: h.iap.assertion(t, mutate)})
-		}
 	}
 	cases := []tc{
 		{name: "endpoint 401", bearer: testBearer, reason: ReasonEndpointUnauthorized, status: 401, endpointHits: 1,
@@ -244,45 +246,6 @@ func TestAuthenticateRejectsWithoutEstablishingPrincipal(t *testing.T) {
 			setup: func(t *testing.T, h *harness) {}},
 		{name: "empty bearer", bearer: "", reason: ReasonBearerMalformed, endpointHits: 0,
 			setup: func(t *testing.T, h *harness) {}},
-		{name: "wrong audience", bearer: testBearer, reason: ReasonAssertionInvalid, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { c["aud"] = "/projects/other" })},
-		{name: "wrong issuer", bearer: testBearer, reason: ReasonIssuerMismatch, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { c["iss"] = "https://accounts.google.com" })},
-		{name: "expired", bearer: testBearer, reason: ReasonAssertionInvalid, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) {
-				c["iat"] = time.Now().Add(-6 * time.Minute).Unix()
-				c["exp"] = time.Now().Add(-1 * time.Minute).Unix()
-			})},
-		{name: "issued in the future", bearer: testBearer, reason: ReasonIssuedAtInvalid, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) {
-				c["iat"] = time.Now().Add(10 * time.Minute).Unix()
-				c["exp"] = time.Now().Add(15 * time.Minute).Unix()
-			})},
-		{name: "iat missing", bearer: testBearer, reason: ReasonIssuedAtInvalid, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { delete(c, "iat") })},
-		{name: "lifetime over 11 minutes", bearer: testBearer, reason: ReasonLifetimeExceeded, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { c["exp"] = time.Now().Unix() + 12*60 })},
-		{name: "subject missing", bearer: testBearer, reason: ReasonSubjectMissing, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { delete(c, "sub") })},
-		{name: "email missing", bearer: testBearer, reason: ReasonEmailMissing, status: 200, endpointHits: 1,
-			setup: withClaims(func(c map[string]any) { delete(c, "email") })},
-		{name: "signed by another key with the same kid", bearer: testBearer, reason: ReasonAssertionInvalid, status: 200, endpointHits: 1,
-			setup: func(t *testing.T, h *harness) {
-				other := newFakeIAP(t)
-				other.kid = h.iap.kid
-				h.setReply(endpointReply{body: other.assertion(t, nil)})
-			}},
-		{name: "RS256 header", bearer: testBearer, reason: ReasonAssertionAlgorithm, status: 200, endpointHits: 1,
-			setup: func(t *testing.T, h *harness) {
-				h.setReply(endpointReply{body: h.iap.signWith(t, map[string]any{"alg": "RS256", "kid": h.iap.kid}, map[string]any{
-					"iss": iapIssuer, "aud": testAudience, "sub": testSubject, "email": testEmail,
-					"iat": time.Now().Unix(), "exp": time.Now().Unix() + 300,
-				})})
-			}},
-		{name: "alg none", bearer: testBearer, reason: ReasonAssertionAlgorithm, status: 200, endpointHits: 1,
-			setup: func(t *testing.T, h *harness) {
-				h.setReply(endpointReply{body: h.iap.signWith(t, map[string]any{"alg": "none"}, map[string]any{"sub": testSubject})})
-			}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -329,6 +292,45 @@ func TestAuthenticateUnavailableIsNotRejection(t *testing.T) {
 			setup: func(t *testing.T, h *harness) {
 				h.setReply(endpointReply{body: h.iap.assertion(t, nil)})
 				h.keys.err = errors.New("dial failed")
+			}},
+		{name: "wrong audience", reason: ReasonAssertionInvalid, status: 200,
+			setup: withClaims(func(c map[string]any) { c["aud"] = "/projects/other" })},
+		{name: "wrong issuer", reason: ReasonIssuerMismatch, status: 200,
+			setup: withClaims(func(c map[string]any) { c["iss"] = "https://accounts.google.com" })},
+		{name: "expired", reason: ReasonAssertionInvalid, status: 200,
+			setup: withClaims(func(c map[string]any) {
+				c["iat"] = time.Now().Add(-6 * time.Minute).Unix()
+				c["exp"] = time.Now().Add(-1 * time.Minute).Unix()
+			})},
+		{name: "issued in the future", reason: ReasonIssuedAtInvalid, status: 200,
+			setup: withClaims(func(c map[string]any) {
+				c["iat"] = time.Now().Add(10 * time.Minute).Unix()
+				c["exp"] = time.Now().Add(15 * time.Minute).Unix()
+			})},
+		{name: "iat missing", reason: ReasonIssuedAtInvalid, status: 200,
+			setup: withClaims(func(c map[string]any) { delete(c, "iat") })},
+		{name: "lifetime over 11 minutes", reason: ReasonLifetimeExceeded, status: 200,
+			setup: withClaims(func(c map[string]any) { c["exp"] = time.Now().Unix() + 12*60 })},
+		{name: "subject missing", reason: ReasonSubjectMissing, status: 200,
+			setup: withClaims(func(c map[string]any) { delete(c, "sub") })},
+		{name: "email missing", reason: ReasonEmailMissing, status: 200,
+			setup: withClaims(func(c map[string]any) { delete(c, "email") })},
+		{name: "signed by another key with the same kid", reason: ReasonAssertionInvalid, status: 200,
+			setup: func(t *testing.T, h *harness) {
+				other := newFakeIAP(t)
+				other.kid = h.iap.kid
+				h.setReply(endpointReply{body: other.assertion(t, nil)})
+			}},
+		{name: "RS256 header", reason: ReasonAssertionAlgorithm, status: 200,
+			setup: func(t *testing.T, h *harness) {
+				h.setReply(endpointReply{body: h.iap.signWith(t, map[string]any{"alg": "RS256", "kid": h.iap.kid}, map[string]any{
+					"iss": iapIssuer, "aud": testAudience, "sub": testSubject, "email": testEmail,
+					"iat": time.Now().Unix(), "exp": time.Now().Unix() + 300,
+				})})
+			}},
+		{name: "alg none", reason: ReasonAssertionAlgorithm, status: 200,
+			setup: func(t *testing.T, h *harness) {
+				h.setReply(endpointReply{body: h.iap.signWith(t, map[string]any{"alg": "none"}, map[string]any{"sub": testSubject})})
 			}},
 	}
 	for _, c := range cases {

@@ -62,7 +62,8 @@ func (v *verifier) verify(ctx context.Context, assertion string) (Principal, str
 	if p.Subject == "" {
 		return Principal{}, ReasonSubjectMissing
 	}
-	// IAP requires an email claim in an OIDC token.
+	// The IAP documentation says to use the email claim. This package requires it
+	// (a project decision; the documentation does not list it as required).
 	email, _ := p.Claims["email"].(string)
 	if email == "" {
 		return Principal{}, ReasonEmailMissing

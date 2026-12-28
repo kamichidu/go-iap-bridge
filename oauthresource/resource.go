@@ -56,7 +56,13 @@ func New(config Config) (*Resource, error) {
 	if err != nil {
 		return nil, err
 	}
-	metadataPath := wellKnownPrefix + u.EscapedPath()
+	// RFC 9728 §3.1: the terminating slash after the host is removed, so a
+	// resource at the root gets the bare well-known path.
+	path := u.EscapedPath()
+	if path == "/" {
+		path = ""
+	}
+	metadataPath := wellKnownPrefix + path
 	return &Resource{
 		metadataPath: metadataPath,
 		metadataURL:  u.Scheme + "://" + u.Host + metadataPath,

@@ -43,12 +43,14 @@ type Principal struct {
 
 // Kinds of failure. Every error Authenticate returns wraps exactly one of them.
 var (
-	// ErrRejected reports that the bearer or the assertion was refused. The
-	// request does not have a valid credential.
+	// ErrRejected reports that the presented bearer was refused: it is not in
+	// the bearer syntax, or the endpoint answered 401 or 403. It does not say
+	// why the bearer was refused.
 	ErrRejected = errors.New("iapbridge: authentication rejected")
-	// ErrUnavailable reports that no usable verification result was obtained,
-	// because the endpoint or the IAP key set could not be reached or returned
-	// an unusable response. It does not say whether the credential is valid.
+	// ErrUnavailable reports that no trustworthy authentication result was
+	// obtained: the endpoint or the IAP key set could not be reached, returned
+	// an unusable response, or returned an assertion that failed verification.
+	// A failed assertion is not evidence that the bearer was refused.
 	ErrUnavailable = errors.New("iapbridge: authentication unavailable")
 )
 
@@ -77,7 +79,8 @@ type Error struct {
 	// Reason is one of the Reason constants.
 	Reason string
 	// EndpointStatus is the HTTP status of the verification endpoint response,
-	// or 0 if no response was received. It is for logging only.
+	// or 0 if no response was received. The application may use it to choose
+	// the status it returns. It does not establish the cause of a refusal.
 	EndpointStatus int
 }
 
@@ -86,19 +89,17 @@ func (e *Error) Error() string { return e.Kind.Error() + " (" + e.Reason + ")" }
 // Unwrap returns Kind, so errors.Is(err, ErrRejected) and errors.Is(err, ErrUnavailable) work.
 func (e *Error) Unwrap() error { return e.Kind }
 
-// unavailableReasons lists the reasons that describe an external failure rather
-// than a refused credential. Every other reason is a rejection.
-var unavailableReasons = map[string]bool{
-	ReasonEndpointRequestFailed:    true,
-	ReasonEndpointStatusUnexpected: true,
-	ReasonEndpointResponseInvalid:  true,
-	ReasonKeySetUnavailable:        true,
+// rejectedReasons lists the only reasons that report a refused bearer. Every
+// other reason means no trustworthy result was obtained.
+var rejectedReasons = map[string]bool{
+	ReasonBearerMalformed:      true,
+	ReasonEndpointUnauthorized: true,
 }
 
 func newError(reason string, endpointStatus int) *Error {
-	kind := ErrRejected
-	if unavailableReasons[reason] {
-		kind = ErrUnavailable
+	kind := ErrUnavailable
+	if rejectedReasons[reason] {
+		kind = ErrRejected
 	}
 	return &Error{Kind: kind, Reason: reason, EndpointStatus: endpointStatus}
 }

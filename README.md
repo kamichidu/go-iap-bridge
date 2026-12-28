@@ -167,27 +167,25 @@ P5–P6 は G の合成項ではない。P7 も G に含まれない。
 
 **Principal**: `Authenticate` は、V1–V12 がすべて満たされ、かつ endpoint の応答がこの呼び出しで得られた場合にのみ Principal を返す。それ以外は零値を返す（`req.principal-establishment`）。
 
-理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
+| 理由コード | 分類 |
+|---|---|
+| `bearer_malformed`（V1） | Rejected |
+| `endpoint_unauthorized`（endpoint が 401/403） | Rejected |
+| `endpoint_request_failed`（ctx のキャンセルを含む） | Unavailable |
+| `endpoint_status_unexpected`（3xx を含む非 200） | Unavailable |
+| `endpoint_response_invalid`（V3） | Unavailable |
+| `key_set_unavailable` | Unavailable |
+| `assertion_algorithm_unsupported`（V4） | Unavailable |
+| `assertion_invalid`（V5–V7） | Unavailable |
+| `issuer_mismatch`（V8） | Unavailable |
+| `issued_at_invalid`（V9） | Unavailable |
+| `lifetime_exceeded`（V10） | Unavailable |
+| `subject_missing`（V11） | Unavailable |
+| `email_missing`（V12） | Unavailable |
 
-| 理由コード | 目標の分類 | 現実装の分類 |
-|---|---|---|
-| `bearer_malformed`（V1） | Rejected | Rejected |
-| `endpoint_unauthorized`（endpoint が 401/403） | Rejected | Rejected |
-| `endpoint_request_failed`（ctx のキャンセルを含む） | Unavailable | Unavailable |
-| `endpoint_status_unexpected`（3xx を含む非 200） | Unavailable | Unavailable |
-| `endpoint_response_invalid`（V3） | Unavailable | Unavailable |
-| `key_set_unavailable` | Unavailable | Unavailable |
-| `assertion_algorithm_unsupported`（V4） | Unavailable | **Rejected** |
-| `assertion_invalid`（V5–V7） | Unavailable | **Rejected** |
-| `issuer_mismatch`（V8） | Unavailable | **Rejected** |
-| `issued_at_invalid`（V9） | Unavailable | **Rejected** |
-| `lifetime_exceeded`（V10） | Unavailable | **Rejected** |
-| `subject_missing`（V11） | Unavailable | **Rejected** |
-| `email_missing`（V12） | Unavailable | **Rejected** |
+目標と現実装は一致する（design-ir の `req.unavailable-semantics`、`req.rejected-semantics` に対応）。
 
-太字の行が、目標と現実装の差である（`obs.impl-classification`、`open.classification-decision`）。この差の変更はユーザーの判断を要する。
-
-HTTP status への写像（例: Rejected → 401 と challenge、Unavailable → 503）と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) に一例があるが、この例は ErrRejected をすべて 401 と `error="invalid_token"` に写像しており、目標の写像規則の適合例ではない（`obs.impl-example-mapping`）。
+HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error.EndpointStatus` で区別する: endpoint の 403 は 403 で返し、その他の Rejected（形式不正と 401）は 401 と `error="invalid_token"` の challenge で返す。Unavailable は 503。この例の 401 → `invalid_token` は、観測された拒否に対する一つの応答規則であり、原因の断定ではない。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
 
 ## 根拠
 
@@ -213,14 +211,16 @@ HTTP status への写像（例: Rejected → 401 と challenge、Unavailable →
 
 ## 現実装との差
 
-目標（design-ir）と現実装（`main` の現コード）の差。現実装はこの作業では変更していない。
+目標（design-ir）と現実装（`main` の現コード）は、本コミットの時点で一致する。前回の設計査読（`7e8962d9e26af30446d08a4ee24321c12b0d3ba4`）時点の差は次のとおりで、本コミットで射影した。
 
-| 差 | 目標 | 現実装 | IR での記録 | 扱い |
-|---|---|---|---|---|
-| assertion 検証失敗の分類 | Unavailable（V4–V12 の違反） | Rejected | `obs.impl-classification` | 変更は判断事項（`open.classification-decision`） |
-| 鍵 JSON の解析失敗、JWS 本体の不正 | Unavailable（assertion 検証の失敗） | Rejected（idtoken が型を区別しないため） | `open.key-decode-classification` | 同上 |
-| metadata 位置の末尾スラッシュ | RFC 9728 §3.1 により削除（MUST） | `https://host/` で残す | `obs.impl-metadata-path` | 別作業。未修正 |
-| 例の status 写像 | 写像は利用側の判断。EndpointStatus を用いる | ErrRejected をすべて 401 と invalid_token に写像 | `obs.impl-example-mapping` | 例示であり適合対象ではない |
+| 差（前回時点） | 目標 | 射影（本コミット） |
+|---|---|---|
+| assertion 検証失敗の分類 | Unavailable（V4–V12 の違反） | `bridge.go` の分類を Rejected の 2 理由（形式不正、endpoint の 401/403）だけに限定し、他は Unavailable にした |
+| 鍵 JSON の解析失敗、JWS 本体の不正 | Unavailable | 上と同じ分類規則で Unavailable になる（idtoken の型のないエラーは区別しない） |
+| metadata 位置の末尾スラッシュ | RFC 9728 §3.1 により削除（MUST） | `oauthresource` で `https://host/` の path を空にし、`/.well-known/oauth-protected-resource` とした |
+| 例の status 写像 | 写像は利用側の判断。EndpointStatus を用いる | 例で endpoint の 403 を 403 で返すようにした。401 と形式不正は従来どおり 401 |
+
+IR の `obs.impl-*` observation と `open.classification-decision` は、前回時点の差を記録したもので、本コミットでは変更していない。
 
 ## 未立証事項
 
@@ -249,9 +249,9 @@ go test -race ./... -count=1
 - `bridge_test.go`: 偽の IAP 鍵配布と ES256 署名の assertion で、Principal が確立されること、各拒否理由で Principal が確立されないこと、外部障害が拒否と区別されること、redirect が追従されないこと、資格情報が error に現れないこと、config の検証。
 - `assertion/handler_test.go`: assertion の返却、no-store、ヘッダ無しの 401、非 GET の 405。
 - `oauthresource/resource_test.go`: metadata の内容、well-known path、challenge の形式。
-- `examples/mcp/main_test.go`: 認証失敗の写像（401 と `error="invalid_token"`、外部障害の 503）。
+- `examples/mcp/main_test.go`: 認証失敗の写像（401 と `error="invalid_token"`、endpoint の 403 は 403、外部障害の 503）。
 
-これらのテストは現実装の挙動を検証する。現実装との差（上表）の箇所では、テストは現実装の分類を示す。
+これらのテストは現実装の挙動を検証する。分類の境界は、Rejected を形式不正と endpoint の 401/403 に限る規則（`bridge_test.go` の拒否表と Unavailable 表）で固定している。
 
 ## コンテナ（cmd/iap-assertion）
 

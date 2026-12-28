@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kamichidu/go-iap-bridge"
+	"github.com/kamichidu/go-iap-bridge/oauthresource"
 )
 
 const testResource = "https://mcp.example.com/mcp"
@@ -93,5 +94,36 @@ func TestWhoamiReturnsEstablishedPrincipal(t *testing.T) {
 	}
 	if _, _, err := whoami(context.Background(), nil, struct{}{}); err == nil {
 		t.Fatal("whoami without a principal must fail")
+	}
+}
+
+func TestRejectionResponse(t *testing.T) {
+	res, err := oauthresource.New(oauthresource.Config{Resource: testResource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name      string
+		err       *iapbridge.Error
+		code      int
+		challenge bool
+	}{
+		{name: "malformed bearer", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonBearerMalformed}, code: http.StatusUnauthorized, challenge: true},
+		{name: "endpoint 401", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusUnauthorized}, code: http.StatusUnauthorized, challenge: true},
+		{name: "endpoint 403 is not an invalid token", err: &iapbridge.Error{Kind: iapbridge.ErrRejected, Reason: iapbridge.ReasonEndpointUnauthorized, EndpointStatus: http.StatusForbidden}, code: http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, challenge := rejectionResponse(c.err, res)
+			if code != c.code {
+				t.Fatalf("status = %d, want %d", code, c.code)
+			}
+			if got := challenge != ""; got != c.challenge {
+				t.Fatalf("challenge = %q", challenge)
+			}
+			if c.challenge && !strings.Contains(challenge, `error="invalid_token"`) {
+				t.Fatalf("challenge = %q, want error=invalid_token", challenge)
+			}
+		})
 	}
 }

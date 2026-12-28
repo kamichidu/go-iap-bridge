@@ -1,7 +1,8 @@
 // Command mcp is a minimal Application that uses go-iap-bridge to establish a
 // principal for each MCP request. It shows the mapping that belongs to the
-// Application: rejected credentials become 401 with a challenge, and external
-// failures become 503. The package iapbridge does not decide these statuses.
+// Application: a refused bearer becomes 401 with a challenge (403 when the
+// endpoint answered 403), and external failures become 503. The package
+// iapbridge does not decide these statuses.
 //
 // Environment:
 //
@@ -75,13 +76,28 @@ func requireBearer(bridge *iapbridge.Bridge, res *oauthresource.Resource, next h
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 		case errors.Is(err, iapbridge.ErrRejected):
 			log.Printf("auth rejected: %v", err)
-			w.Header().Set("WWW-Authenticate", res.Challenge(true))
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			code, challenge := rejectionResponse(err, res)
+			if challenge != "" {
+				w.Header().Set("WWW-Authenticate", challenge)
+			}
+			http.Error(w, http.StatusText(code), code)
 		default:
 			log.Printf("auth unavailable: %v", err)
 			http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
 		}
 	})
+}
+
+// rejectionResponse chooses the response to a refused bearer. The endpoint's 403
+// is answered as 403 without a token error, because 403 does not establish that
+// the token is invalid. Other refusals, including a malformed bearer, are
+// answered as an invalid token. The cause is not determined from the status.
+func rejectionResponse(err error, res *oauthresource.Resource) (int, string) {
+	var ie *iapbridge.Error
+	if errors.As(err, &ie) && ie.EndpointStatus == http.StatusForbidden {
+		return http.StatusForbidden, ""
+	}
+	return http.StatusUnauthorized, res.Challenge(true)
 }
 
 // bearerToken returns the token of an Authorization header with the Bearer scheme.

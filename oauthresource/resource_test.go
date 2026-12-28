@@ -26,6 +26,7 @@ func TestNewRejectsInvalidResource(t *testing.T) {
 func TestPathFollowsRFC9728(t *testing.T) {
 	cases := map[string]string{
 		"https://mcp.example.com":          "/.well-known/oauth-protected-resource",
+		"https://mcp.example.com/":         "/.well-known/oauth-protected-resource",
 		"https://mcp.example.com/mcp":      "/.well-known/oauth-protected-resource/mcp",
 		"https://mcp.example.com/a%20b/mc": "/.well-known/oauth-protected-resource/a%20b/mc",
 	}
