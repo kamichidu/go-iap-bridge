@@ -3274,7 +3274,7 @@
       "observed_at": "2026-12-28T00:00:00Z"
     },
     {
-      "id": "obs.proj-challenge",
+      "id": "obs.proj-challenge-doc-0ce4e02",
       "subject": "impl.pkg-oauthresource",
       "activity": "projection at d8eda8cdcf7ac536e30731208023370f62aa59cb: Challenge(tokenRejected) のコメントは 401 に限らないことを明記し、error パラメータの意味を呼び出し側の判定に合わせた。API と出力は変更なし。",
       "claims": [
