@@ -1,8 +1,8 @@
 // Command mcp is a minimal Application that uses go-iap-bridge to establish a
 // principal for each MCP request. It shows the mapping that belongs to the
-// Application: a refused bearer becomes 401 with a challenge, or 403 when the
-// endpoint answered 403, and external failures become 503. The package iapbridge
-// does not decide these statuses.
+// Application: a refused bearer becomes 401 or 403 with a challenge, and external
+// failures become 503 without one. The package iapbridge does not decide these
+// statuses.
 //
 // Environment:
 //
@@ -88,17 +88,17 @@ func requireBearer(bridge *iapbridge.Bridge, res *oauthresource.Resource, next h
 	})
 }
 
-// rejectionResponse chooses the response to a refused bearer. The endpoint's 403
-// is answered as 403 with no challenge. A bearer that this application's bridge
-// found malformed is answered as an invalid token. Any other refusal, including
-// the endpoint's 401, is answered as 401 without an error parameter, because the
-// status does not establish that the token is invalid.
+// rejectionResponse chooses the response to a refused bearer. The error
+// parameter is set only for a bearer that this application's bridge found
+// malformed, which is an invalid token. The endpoint's 401 and 403 get a
+// challenge without an error parameter, because their status does not establish
+// the cause of the refusal.
 func rejectionResponse(err error, res *oauthresource.Resource) (int, string) {
 	var ie *iapbridge.Error
 	if errors.As(err, &ie) {
 		switch {
 		case ie.EndpointStatus == http.StatusForbidden:
-			return http.StatusForbidden, ""
+			return http.StatusForbidden, res.Challenge(false)
 		case ie.Reason == iapbridge.ReasonBearerMalformed:
 			return http.StatusUnauthorized, res.Challenge(true)
 		}

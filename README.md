@@ -185,7 +185,7 @@ P5–P6 は G の合成項ではない。P7 も G に含まれない。
 
 目標と現実装は一致する（design-ir の `req.unavailable-semantics`、`req.rejected-semantics` に対応）。
 
-HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は、Rejected を `Error` の `Reason` と `EndpointStatus` で区別する。形式不正（Bridge が送信前に判定）は 401 と `error="invalid_token"` の challenge。endpoint の 401 は 401 と `resource_metadata` の challenge で、`error` を付けない。原因を判定できないためであり、RFC 6750 §3 の SHOULD からの逸脱の範囲はこの場合に限る（`req.challenge`）。endpoint の 403 は 403 で challenge を付けない（`open.challenge-403`）。Unavailable は 503。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
+HTTP status への写像と logging は Application の責務（`design.application-mapping`）。[examples/mcp](examples/mcp/main.go) の写像は次のとおり（`req.challenge`）。資格情報なし: 401、challenge あり、error なし。形式不正（Bridge が送信前に判定）: 401、challenge あり、`error="invalid_token"`。endpoint の 401: 401、challenge あり、error なし。endpoint の 403: 403、challenge あり、error なし。Unavailable: 503、challenge なし。理由コードは固定文字列で、bearer、assertion、応答本文、外部エラーの生の文字列を含まない（`req.failure-classification`）。
 
 ## 根拠
 
@@ -224,10 +224,9 @@ HTTP status への写像と logging は Application の責務（`design.applicat
 
 ### 残る差
 
-| 差 | 目標 | 現実装 | 扱い |
-|---|---|---|---|
-| endpoint の 401 の challenge | RFC 6750 §3 の SHOULD: 認証失敗時は `error` を含める（`req.challenge` は原因の判定に応じて (b)/(c) を区別） | 原因未確定のため `error` を含めない | 範囲を限定した SHOULD からの逸脱として受容（`open.challenge-error-on-endpoint-401` は解消） |
-| endpoint の 403 の challenge | RFC 6750 §3 の MUST（提示 token がアクセスを可能にしない場合に WWW-Authenticate を含める） | challenge を付けない | 文言上 MUST からの逸脱に当たりうる。判断は未了（`open.challenge-403`） |
+| 差 | 内容 | 扱い |
+|---|---|---|
+| endpoint の 401 の error | RFC 6750 §3 の error の SHOULD（提示 token を含む認証失敗）に従わない。原因を断定しないため | 逸脱の範囲は endpoint の 401 に限る（`req.challenge` (c)）。規範として記録済み |
 
 IR の `obs.impl-*`（前回時点）は保持している。射影結果は `obs.proj-*` として記録する。
 
